@@ -43,6 +43,7 @@ type Props = {
   onOpenFolderIn: (id: string) => void;
   /** Shows the welcome tour again. */
   onShowWelcome: () => void;
+  onShowShortcuts: () => void;
 };
 
 const DRAG_TYPE = 'application/x-shadow-path';
@@ -419,6 +420,7 @@ export function Sidebar(p: Props) {
         onEmpty={p.onEmptyTrash}
         onOpenFolderIn={p.onOpenFolderIn}
         onShowWelcome={p.onShowWelcome}
+        onShowShortcuts={p.onShowShortcuts}
       />
       {menu && (
         <RowMenu

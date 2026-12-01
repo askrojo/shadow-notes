@@ -5,6 +5,7 @@ import { TitleBar } from './TitleBar';
 import { QuickSearch } from './QuickSearch';
 import { Welcome, welcomeSeen } from './Welcome';
 import { EmptyState } from './EmptyState';
+import { Shortcuts } from './Shortcuts';
 import { NoteEditor, type EditorHandle, type SaveState } from './NoteEditor';
 import { vault, parentOf, titleOf, isPreview, revealWindow, changedByApp, type Changes, type Entry, type Trashed } from './vault';
 import { linkTarget, resolveWikilink } from './wikilinks';
@@ -165,6 +166,8 @@ export default function App() {
     handle.addEventListener('pointercancel', up);
   };
   const [welcome, setWelcome] = useState(() => !welcomeSeen());
+  const [keysOpen, setKeysOpen] = useState(false);
+  const closeKeys = useCallback(() => setKeysOpen(false), []);
   const editorRef = useRef<EditorHandle | null>(null);
   const [focus, setFocus] = useState<'title' | 'body'>('body');
   // Bumped whenever a different note is shown, so the editor remounts then and only then.
@@ -655,6 +658,9 @@ export default function App() {
       } else if (k === 'p') {
         e.preventDefault();
         setSearching(true);
+      } else if (e.key === '/') {
+        e.preventDefault();
+        setKeysOpen((o) => !o);
       } else if (e.key === '\\') {
         e.preventDefault();
         toggleSidebar();
@@ -754,6 +760,7 @@ export default function App() {
           changed={marks}
           onOpenFolderIn={(id) => vault.openFolderIn(id).catch(fail)}
           onShowWelcome={() => setWelcome(true)}
+          onShowShortcuts={() => setKeysOpen(true)}
         />
         {!side.hidden && (
           <div
@@ -798,6 +805,7 @@ export default function App() {
           </footer>
         </main>
       </div>
+      {keysOpen && <Shortcuts onClose={closeKeys} />}
       {welcome && <Welcome onClose={() => setWelcome(false)} />}
       {searching && <QuickSearch onOpen={(p) => void show(p)} onClose={() => setSearching(false)} />}
     </div>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Trash2, RotateCcw, X, Sun, Moon, FileText, Folder, FolderOpen, SquareTerminal, Bot, Code, Settings, Globe, Sparkles } from 'lucide-react';
+import { Trash2, RotateCcw, X, Sun, Moon, FileText, Folder, FolderOpen, SquareTerminal, Bot, Code, Settings, Globe, Sparkles, Keyboard } from 'lucide-react';
 import { vault, parentOf, titleOf, type Launcher, type Trashed } from './vault';
 import { currentTheme, applyTheme, type Theme } from './theme';
 import { linkPreviewsOn, setLinkPreviews } from './media';
@@ -16,6 +16,7 @@ type Props = {
   onEmpty: () => void;
   onOpenFolderIn: (id: string) => void;
   onShowWelcome: () => void;
+  onShowShortcuts: () => void;
 };
 
 /** Bottom of the sidebar: the trash (drop things on it to delete them), the theme switch and settings. */
@@ -105,7 +106,7 @@ export function SidebarFooter(p: Props) {
         >
           {theme === 'dark' ? <Sun /> : <Moon />}
         </button>
-        <SettingsMenu onOpenFolderIn={p.onOpenFolderIn} onShowWelcome={p.onShowWelcome} />
+        <SettingsMenu onOpenFolderIn={p.onOpenFolderIn} onShowWelcome={p.onShowWelcome} onShowShortcuts={p.onShowShortcuts} />
       </div>
     </div>
   );
@@ -136,7 +137,15 @@ function useDismiss(open: boolean, ref: React.RefObject<HTMLDivElement | null>, 
  * coding agent (Claude Code, Codex, Gemini CLI, Antigravity), and link previews.
  * There is no "send to agent": the agent works on the folder itself.
  */
-function SettingsMenu({ onOpenFolderIn, onShowWelcome }: { onOpenFolderIn: (id: string) => void; onShowWelcome: () => void }) {
+function SettingsMenu({
+  onOpenFolderIn,
+  onShowWelcome,
+  onShowShortcuts,
+}: {
+  onOpenFolderIn: (id: string) => void;
+  onShowWelcome: () => void;
+  onShowShortcuts: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const [launchers, setLaunchers] = useState<Launcher[] | null>(null);
   const [previews, setPreviews] = useState(linkPreviewsOn);
@@ -206,6 +215,17 @@ function SettingsMenu({ onOpenFolderIn, onShowWelcome }: { onOpenFolderIn: (id: 
           >
             <Sparkles />
             Welcome tour
+          </button>
+          <button
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              onShowShortcuts();
+            }}
+          >
+            <Keyboard />
+            Keyboard shortcuts
+            <kbd className="menu-kbd">Ctrl /</kbd>
           </button>
           <label className="switch-row">
             <span>
