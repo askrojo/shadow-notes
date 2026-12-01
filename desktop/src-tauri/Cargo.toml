@@ -1,6 +1,6 @@
 [package]
 name = "shadow"
-version = "0.1.0"
+version = "1.0.0"
 description = "Shadow: a local notepad your AI agents can work in"
 edition = "2021"
 
