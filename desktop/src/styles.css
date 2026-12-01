@@ -672,6 +672,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 }
 .status .root { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .status .notice { color: var(--text); }
+.status .stat { white-space: nowrap; }
 .status .save.error { color: var(--accent); font-weight: 600; }
 
 /* Markdown the editor keeps exactly as written (tables, front matter, HTML, footnotes). */

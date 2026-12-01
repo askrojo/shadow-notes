@@ -5,6 +5,7 @@ import { TitleBar } from './TitleBar';
 import { QuickSearch } from './QuickSearch';
 import { Welcome, welcomeSeen } from './Welcome';
 import { EmptyState } from './EmptyState';
+import { ago } from './time';
 import { Shortcuts } from './Shortcuts';
 import { NoteEditor, type EditorHandle, type SaveState } from './NoteEditor';
 import { vault, parentOf, titleOf, isPreview, revealWindow, changedByApp, type Changes, type Entry, type Trashed } from './vault';
@@ -715,6 +716,31 @@ export default function App() {
     return () => window.clearTimeout(t);
   }, [notice]);
 
+  // Word count and when the open note was last written, for the status bar.
+  const [words, setWords] = useState<number | null>(null);
+  const [modified, setModified] = useState<number | null>(null);
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    setWords(null);
+    setModified(null);
+  }, [active]);
+  useEffect(() => {
+    if (!active || save.state !== 'saved') return;
+    let live = true;
+    vault.modified(active).then(
+      (t) => live && setModified(t),
+      () => live && setModified(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [active, save.state]);
+  // "Edited 3 min ago" counts on while the window stays open.
+  useEffect(() => {
+    const t = window.setInterval(() => setTick((n) => n + 1), 30_000);
+    return () => window.clearInterval(t);
+  }, []);
+
   const registerEditor = useCallback((h: EditorHandle | null) => {
     editorRef.current = h;
   }, []);
@@ -785,6 +811,7 @@ export default function App() {
               notes={notes}
               focus={focus}
               onRename={(title) => void rename(active, title)}
+              onWords={setWords}
             />
           ) : (
             <EmptyState
@@ -799,6 +826,16 @@ export default function App() {
               {isPreview ? 'Browser preview, nothing is saved' : root}
             </span>
             {notice && <span className="notice">{notice}</span>}
+            {active && words !== null && (
+              <span className="stat">
+                {words.toLocaleString()} {words === 1 ? 'word' : 'words'}
+              </span>
+            )}
+            {active && modified !== null && (
+              <span className="stat" title={new Date(modified).toLocaleString()}>
+                Edited {ago(modified)}
+              </span>
+            )}
             <span className={`save ${save.state}`} title={save.message}>
               {save.state === 'saved' ? 'Saved' : save.state === 'saving' ? 'Saving…' : 'Not saved'}
             </span>

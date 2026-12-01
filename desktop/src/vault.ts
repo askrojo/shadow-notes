@@ -61,6 +61,8 @@ export interface Vault {
   info(): Promise<string>;
   tree(): Promise<Entry[]>;
   read(path: string): Promise<string>;
+  /** When a note was last written, in milliseconds since 1970. */
+  modified(path: string): Promise<number>;
   /**
    * Saves a note. With `expected` (the text the app last read or wrote), nothing is
    * written if the file holds something else by now, and that text comes back.
@@ -113,6 +115,7 @@ const tauriVault: Vault = {
   info: () => invoke('vault_info'),
   tree: () => invoke('list_tree'),
   read: (path) => invoke('read_note', { path }),
+  modified: (path) => invoke('note_modified', { path }),
   write: (path, content, expected) => invoke('write_note', { path, content, expected: expected ?? null }),
   trashCopy: (path, content) => invoke('trash_copy', { path, content }),
   onChange: (listener) => {
@@ -159,6 +162,9 @@ export type FakeAgent = {
 /** In-memory stand-in with the same naming rules as the Rust side (simplified). */
 export function memoryVault(seed: Record<string, string> = {}): Vault & { agent: FakeAgent } {
   const files = new Map<string, string>(Object.entries(seed));
+  // When each note was last written. The seed notes count as written an hour ago.
+  const mtimes = new Map<string, number>();
+  const started = Date.now() - 3_600_000;
   const listeners = new Set<(c: Changes) => void>();
   const notify = (c: Partial<Changes>) =>
     listeners.forEach((l) => l({ paths: [], renamed: [], structure: false, trash: false, ...c }));
@@ -198,10 +204,12 @@ export function memoryVault(seed: Record<string, string> = {}): Vault & { agent:
       if (!files.has(p)) throw new Error(`not found: ${p}`);
       return files.get(p)!;
     },
+    modified: async (p) => mtimes.get(p) ?? started,
     write: async (p, c, expected) => {
       if (expected !== undefined && files.has(p) && files.get(p) !== expected) return { status: 'conflict', disk: files.get(p)! };
       const isNew = !files.has(p);
       files.set(p, c);
+      mtimes.set(p, Date.now());
       echo({ paths: [p], structure: isNew });
       return { status: 'saved' };
     },
