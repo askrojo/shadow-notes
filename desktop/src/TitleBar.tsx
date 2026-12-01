@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Minus, Square, Copy, X } from 'lucide-react';
+import { Minus, Square, Copy, X, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { isPreview } from './vault';
 
 type Win = Awaited<ReturnType<typeof loadWindow>>;
@@ -14,7 +14,15 @@ const loadWindow = async () => (await import('@tauri-apps/api/window')).getCurre
  * and name line up with the sidebar and the tabs sit in the bar, like Notepad.
  * Empty space in the bar drags the window; double-click maximises.
  */
-export function TitleBar({ children }: { children: ReactNode }) {
+export function TitleBar({
+  children,
+  sidebarHidden,
+  onToggleSidebar,
+}: {
+  children: ReactNode;
+  sidebarHidden: boolean;
+  onToggleSidebar: () => void;
+}) {
   const [win, setWin] = useState<Win | null>(null);
   const [maximized, setMaximized] = useState(false);
 
@@ -36,7 +44,17 @@ export function TitleBar({ children }: { children: ReactNode }) {
           {/* The app icon's mark without its dark tile, so it reads on light and dark title bars. */}
           <path fill="currentColor" d={LOGO_PATH} />
         </svg>
-        <span data-tauri-drag-region>shadow notes</span>
+        <span className="brand-name" data-tauri-drag-region>
+          shadow notes
+        </span>
+        <button
+          className="icon-btn side-toggle"
+          onClick={onToggleSidebar}
+          title={sidebarHidden ? 'Show sidebar (Ctrl+\\)' : 'Hide sidebar (Ctrl+\\)'}
+          aria-label={sidebarHidden ? 'Show sidebar' : 'Hide sidebar'}
+        >
+          {sidebarHidden ? <PanelLeftOpen /> : <PanelLeftClose />}
+        </button>
       </div>
       <div className="titlebar-tabs" data-tauri-drag-region>
         {children}

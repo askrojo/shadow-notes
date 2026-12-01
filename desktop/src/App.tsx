@@ -92,6 +92,29 @@ function saveFresh(s: Set<string>) {
   }
 }
 
+// Sidebar width and whether it is hidden, remembered between launches.
+const SIDE_KEY = 'shadow.sidebar';
+const SIDE_DEFAULT = 272;
+const SIDE_MIN = 220;
+const SIDE_MAX = 480;
+type SideState = { width: number; hidden: boolean };
+const clampSide = (w: number) => Math.round(Math.min(SIDE_MAX, Math.max(SIDE_MIN, w)));
+function loadSide(): SideState {
+  try {
+    const v = JSON.parse(localStorage.getItem(SIDE_KEY) ?? 'null') as Partial<SideState> | null;
+    return { width: clampSide(Number(v?.width) || SIDE_DEFAULT), hidden: v?.hidden === true };
+  } catch {
+    return { width: SIDE_DEFAULT, hidden: false };
+  }
+}
+function saveSide(s: SideState) {
+  try {
+    localStorage.setItem(SIDE_KEY, JSON.stringify(s));
+  } catch {
+    /* storage unavailable: the sidebar just starts at its usual width */
+  }
+}
+
 export default function App() {
   const [root, setRoot] = useState('');
   const [tree, setTree] = useState<Entry[]>([]);
@@ -101,6 +124,27 @@ export default function App() {
   const [save, setSave] = useState<{ state: SaveState; message?: string }>({ state: 'saved' });
   const [notice, setNotice] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
+  const [side, setSide] = useState(loadSide);
+  useEffect(() => saveSide(side), [side]);
+  const toggleSidebar = () => setSide((s) => ({ ...s, hidden: !s.hidden }));
+  /** Drags the sidebar's right edge to resize it. A double-click puts it back to its usual width. */
+  const startResize = (ev: React.PointerEvent<HTMLDivElement>) => {
+    if (ev.button !== 0) return;
+    ev.preventDefault();
+    const handle = ev.currentTarget;
+    handle.setPointerCapture(ev.pointerId);
+    document.body.classList.add('resizing');
+    const move = (e: PointerEvent) => setSide((s) => ({ ...s, width: clampSide(e.clientX) }));
+    const up = () => {
+      document.body.classList.remove('resizing');
+      handle.removeEventListener('pointermove', move);
+      handle.removeEventListener('pointerup', up);
+      handle.removeEventListener('pointercancel', up);
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', up);
+    handle.addEventListener('pointercancel', up);
+  };
   const [welcome, setWelcome] = useState(() => !welcomeSeen());
   const editorRef = useRef<EditorHandle | null>(null);
   const [focus, setFocus] = useState<'title' | 'body'>('body');
@@ -578,6 +622,9 @@ export default function App() {
       } else if (k === 'p') {
         e.preventDefault();
         setSearching(true);
+      } else if (e.key === '\\') {
+        e.preventDefault();
+        toggleSidebar();
       } else if (k === 'w') {
         e.preventDefault();
         if (active) void closeTab(active);
@@ -635,8 +682,11 @@ export default function App() {
   const onSaveState = useCallback((state: SaveState, message?: string) => setSave({ state, message }), []);
 
   return (
-    <div className="shell">
-      <TitleBar>
+    <div
+      className={`shell${side.hidden ? ' side-hidden' : ''}`}
+      style={{ '--side-w': `${side.width}px` } as React.CSSProperties}
+    >
+      <TitleBar sidebarHidden={side.hidden} onToggleSidebar={toggleSidebar}>
         <Tabs tabs={tabs} active={active} changed={marks} onSelect={(p) => void show(p)} onClose={(p) => void closeTab(p)} onNew={() => void newNote()} />
       </TitleBar>
       <div className="app">
@@ -672,6 +722,17 @@ export default function App() {
           onOpenFolderIn={(id) => vault.openFolderIn(id).catch(fail)}
           onShowWelcome={() => setWelcome(true)}
         />
+        {!side.hidden && (
+          <div
+            className="side-resize"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize sidebar"
+            title="Drag to resize. Double-click to reset."
+            onPointerDown={startResize}
+            onDoubleClick={() => setSide((s) => ({ ...s, width: SIDE_DEFAULT }))}
+          />
+        )}
         <main className="main">
           {active ? (
             <NoteEditor

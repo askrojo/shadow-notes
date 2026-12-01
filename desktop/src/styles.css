@@ -101,7 +101,7 @@ button:hover { background: var(--hover); }
   user-select: none;
 }
 .brand {
-  width: 272px;
+  width: var(--side-w, 272px);
   flex: none;
   display: flex;
   align-items: center;
@@ -113,6 +113,12 @@ button:hover { background: var(--hover); }
   letter-spacing: 0.01em;
 }
 .brand .logo { flex: none; color: var(--accent); }
+.brand-name { flex: 1; white-space: nowrap; overflow: hidden; }
+.side-toggle.side-toggle { width: 30px; height: 30px; margin-right: -6px; }
+.side-toggle svg { width: 16px; height: 16px; }
+.side-hidden .brand { width: auto; gap: 6px; }
+.side-hidden .brand-name { display: none; }
+.side-hidden .sidebar { display: none; }
 .titlebar-tabs { flex: 1; min-width: 0; display: flex; }
 .win-controls { display: flex; flex: none; }
 .win-controls button {
@@ -131,8 +137,13 @@ button:hover { background: var(--hover); }
 .win-controls .close:hover { background: #c42b1c; color: #fff; }
 
 /* Sidebar */
+/* The sidebar's right edge: drag to resize. A few pixels wide, over the border line. */
+.side-resize { position: relative; z-index: 3; flex: none; width: 7px; margin: 0 -4px 0 -3px; cursor: col-resize; touch-action: none; }
+.side-resize::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 1px; background: transparent; transition: background 0.15s; }
+.side-resize:hover::after, .resizing .side-resize::after { background: var(--accent); }
+body.resizing { cursor: col-resize; user-select: none; }
 .sidebar {
-  width: 272px;
+  width: var(--side-w, 272px);
   flex: none;
   display: flex;
   flex-direction: column;
