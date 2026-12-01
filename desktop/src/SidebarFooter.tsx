@@ -22,6 +22,23 @@ export function SidebarFooter(p: Props) {
   // Permanent deletes need a second click on the same button.
   const [armed, setArmed] = useState<string | null>(null);
   const [theme, setTheme] = useState<Theme>(currentTheme);
+  const foot = useRef<HTMLDivElement>(null);
+
+  // The open trash closes on a click anywhere else, or Esc. Dropping a note on
+  // the Trash button still works while it is closed.
+  const { open, onToggle } = p;
+  useEffect(() => {
+    if (!open) return;
+    const onEvent = (ev: Event) => {
+      if (ev instanceof KeyboardEvent ? ev.key === 'Escape' : !foot.current?.contains(ev.target as Node)) onToggle();
+    };
+    window.addEventListener('mousedown', onEvent);
+    window.addEventListener('keydown', onEvent);
+    return () => {
+      window.removeEventListener('mousedown', onEvent);
+      window.removeEventListener('keydown', onEvent);
+    };
+  }, [open, onToggle]);
 
   const flip = () => {
     const next = theme === 'dark' ? 'light' : 'dark';
@@ -30,7 +47,7 @@ export function SidebarFooter(p: Props) {
   };
 
   return (
-    <div className="sidebar-foot">
+    <div className="sidebar-foot" ref={foot}>
       {p.open && (
         <div className="trash-panel">
           {p.trash.length === 0 ? (
