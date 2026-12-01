@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>shadow notes</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header>
+      <img src="icons/icon32.png" alt="" width="20" height="20" />
+      <span class="name">shadow notes</span>
+    </header>
+    <section id="state" class="state checking">
+      <span class="dot"></span>
+      <div>
+        <div id="state-title" class="title">Checking…</div>
+        <div id="state-detail" class="detail"></div>
+      </div>
+    </section>
+    <section id="waiting" class="waiting" hidden>
+      <span id="waiting-text"></span>
+      <button id="retry" type="button">Try again</button>
+    </section>
+    <section class="how">
+      <p>Select text, or right-click a picture, GIF or video, and choose <b>Save to Shadow</b>.</p>
+      <p>Everything from one article goes into one note in Inbox, with the link at the bottom.</p>
+    </section>
+    <script src="popup.js" type="module"></script>
+  </body>
+</html>

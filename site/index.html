@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>shadow notes</title>
+  <meta name="description" content="A small, fast notepad for Windows. Every note is a plain Markdown file in one folder, so your AI agents can read and tidy them. No account, no cloud.">
+  <meta property="og:title" content="shadow notes">
+  <meta property="og:description" content="A small, fast notepad for Windows. Your notes are plain files your AI agents can work with.">
+  <meta property="og:url" content="https://shadownotes.co">
+  <meta name="theme-color" content="#1c1c1c">
+  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script>
+    // Apply a saved theme before paint, so there is no flash.
+    try { var t = localStorage.getItem('shadow.site.theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --panel: #f6f6f4;
+      --card: #fbfbfa;
+      --text: #1c1c1c;
+      --muted: #6b6b68;
+      --line: #e4e4e0;
+      --hover: #ececea;
+      --active: #e2e2df;
+      --accent: #e34234;
+      --accent-text: #c4352a;
+      --accent-soft: #fdeceb;
+      --hl-yellow: #fff3a3;
+      --changed: #4f86d9;
+      --code-bg: #f1f1ee;
+      --shadow: 0 1px 2px rgba(0,0,0,.04), 0 24px 60px -20px rgba(0,0,0,.22);
+      --r-sm: 6px; --r: 8px; --r-lg: 12px; --r-xl: 18px;
+      color-scheme: light;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --bg: #161616; --panel: #1f1f1e; --card: #1c1c1b; --text: #e8e8e4; --muted: #9a9a95;
+        --line: #31312f; --hover: #2a2a29; --active: #333331; --accent-text: #f0796d;
+        --accent-soft: #3a2422; --hl-yellow: #5c5020; --changed: #7ea6e8; --code-bg: #262625;
+        --shadow: 0 1px 2px rgba(0,0,0,.3), 0 30px 70px -20px rgba(0,0,0,.7);
+        color-scheme: dark;
+      }
+    }
+    :root[data-theme="dark"] {
+      --bg: #161616; --panel: #1f1f1e; --card: #1c1c1b; --text: #e8e8e4; --muted: #9a9a95;
+      --line: #31312f; --hover: #2a2a29; --active: #333331; --accent-text: #f0796d;
+      --accent-soft: #3a2422; --hl-yellow: #5c5020; --changed: #7ea6e8; --code-bg: #262625;
+      --shadow: 0 1px 2px rgba(0,0,0,.3), 0 30px 70px -20px rgba(0,0,0,.7);
+      color-scheme: dark;
+    }
+
+    * { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text);
+      font: 16px/1.6 Inter, 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: inherit; }
+    .wrap { max-width: 1080px; margin: 0 auto; padding: 0 16px; }
+    @media (min-width: 720px) { .wrap { padding: 0 32px; } }
+
+    /* Nav */
+    nav { display: flex; align-items: center; justify-content: space-between; height: 72px; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; text-decoration: none; letter-spacing: -.01em; }
+    .brand img { width: 26px; height: 26px; }
+    .nav-right { display: flex; align-items: center; gap: 6px; }
+    .nav-link { color: var(--muted); text-decoration: none; font-size: 15px; padding: 8px 12px; border-radius: var(--r); }
+    .nav-link:hover { color: var(--text); background: var(--hover); }
+    @media (max-width: 560px) { .nav-link.opt { display: none; } }
+    .icon-btn {
+      width: 38px; height: 38px; display: grid; place-items: center; border-radius: var(--r);
+      border: 1px solid var(--line); background: transparent; color: var(--text); cursor: pointer;
+    }
+    .icon-btn:hover { background: var(--hover); }
+    .icon-btn svg { width: 18px; height: 18px; }
+    .sun { display: none; }
+    :root[data-theme="dark"] .sun { display: block; }
+    :root[data-theme="dark"] .moon { display: none; }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) .sun { display: block; }
+      :root:not([data-theme="light"]) .moon { display: none; }
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex; align-items: center; gap: 10px; text-decoration: none; cursor: pointer;
+      font: 500 16px/1 inherit; font-family: inherit; padding: 15px 22px; border-radius: var(--r-lg);
+      border: 1px solid transparent; transition: transform .15s ease, background .15s ease;
+    }
+    .btn svg { width: 18px; height: 18px; flex: none; }
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-primary:hover { background: #d1392c; transform: translateY(-1px); }
+    .btn-ghost { border-color: var(--line); color: var(--text); }
+    .btn-ghost:hover { background: var(--hover); }
+
+    /* Hero */
+    .hero { text-align: center; padding: 72px 0 56px; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted);
+      border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px 6px 10px; margin-bottom: 28px;
+    }
+    .pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--changed); }
+    h1 {
+      font-size: clamp(38px, 7vw, 68px); line-height: 1.04; letter-spacing: -.035em; font-weight: 700;
+      margin: 0 auto 24px; max-width: 14ch; text-wrap: balance;
+    }
+    h1 mark { background: none; color: var(--accent); }
+    .lede { font-size: clamp(17px, 2.2vw, 20px); color: var(--muted); max-width: 40ch; margin: 0 auto 36px; text-wrap: pretty; }
+    .cta { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+    .fine { font-size: 14px; color: var(--muted); margin-top: 18px; }
+
+    /* App window mock */
+    .shot { padding: 24px 0 96px; }
+    .window {
+      max-width: 980px; margin: 0 auto; border: 1px solid var(--line); border-radius: var(--r-xl);
+      overflow: hidden; background: var(--bg); box-shadow: var(--shadow);
+      display: grid; grid-template-columns: 240px 1fr; min-height: 460px; font-size: 14px;
+    }
+    .side { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; }
+    .side-head { display: flex; align-items: center; gap: 8px; height: 46px; padding: 0 16px; font-weight: 600; font-size: 13px; border-bottom: 1px solid var(--line); }
+    .side-head img { width: 16px; height: 16px; }
+    .side-body { padding: 14px 10px; flex: 1; }
+    .search { display: flex; justify-content: space-between; align-items: center; border: 1px solid var(--line); background: var(--bg); border-radius: var(--r); padding: 7px 10px; color: var(--muted); font-size: 13px; margin-bottom: 14px; }
+    .row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--r-sm); color: var(--text); white-space: nowrap; }
+    .row svg { width: 15px; height: 15px; flex: none; color: var(--muted); }
+    .row.folder svg { color: var(--accent); }
+    .row.sub { padding-left: 30px; }
+    .row.on { background: var(--active); font-weight: 600; }
+    .row .new { margin-left: auto; width: 7px; height: 7px; border-radius: 50%; background: var(--changed); }
+    .side-foot { border-top: 1px solid var(--line); padding: 10px; color: var(--muted); font-size: 13px; }
+    .main { display: flex; flex-direction: column; min-width: 0; }
+    .tabs { height: 46px; display: flex; align-items: end; gap: 4px; padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
+    .tab { padding: 8px 14px; border: 1px solid var(--line); border-bottom: none; border-radius: var(--r) var(--r) 0 0; font-size: 13px; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+    .tab.on { background: var(--bg); color: var(--text); margin-bottom: -1px; }
+    .tab .new { width: 6px; height: 6px; border-radius: 50%; background: var(--changed); }
+    .doc { padding: 36px clamp(20px, 6vw, 64px); max-width: 640px; }
+    .doc h3 { font-size: 26px; letter-spacing: -.02em; margin: 0 0 14px; }
+    .doc p { margin: 0 0 12px; color: var(--text); }
+    .doc .hl { background: var(--hl-yellow); border-radius: 3px; padding: 0 2px; }
+    .doc ul { padding-left: 0; list-style: none; margin: 0 0 16px; }
+    .doc li { display: flex; gap: 10px; align-items: baseline; margin: 6px 0; }
+    .check { width: 15px; height: 15px; border: 1.5px solid var(--muted); border-radius: 4px; flex: none; transform: translateY(2px); }
+    .check.done { background: var(--accent); border-color: var(--accent); }
+    .doc li.done span { color: var(--muted); text-decoration: line-through; }
+    .agent-bar {
+      display: flex; gap: 10px; align-items: center; margin-top: 20px; padding: 10px 12px;
+      border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--card); color: var(--muted); font-size: 13px;
+    }
+    .agent-bar .new { width: 8px; height: 8px; border-radius: 50%; background: var(--changed); flex: none; }
+    .status { margin-top: auto; display: flex; justify-content: space-between; padding: 8px 16px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); }
+    @media (max-width: 720px) {
+      .window { grid-template-columns: 1fr; }
+      .side { display: none; }
+    }
+
+    /* Sections */
+    section { padding: 88px 0; border-top: 1px solid var(--line); }
+    .eyebrow { font-size: 13px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--accent-text); margin: 0 0 14px; }
+    h2 { font-size: clamp(30px, 4.4vw, 44px); line-height: 1.1; letter-spacing: -.03em; margin: 0 0 18px; max-width: 18ch; text-wrap: balance; }
+    .section-lede { color: var(--muted); font-size: 18px; max-width: 52ch; margin: 0 0 48px; }
+
+    .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+    .card { border: 1px solid var(--line); border-radius: var(--r-xl); padding: 28px; background: var(--card); }
+    .card .ic { width: 42px; height: 42px; border-radius: var(--r-lg); display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-text); margin-bottom: 20px; }
+    .card .ic svg { width: 20px; height: 20px; }
+    .card h4 { font-size: 18px; margin: 0 0 8px; letter-spacing: -.01em; }
+    .card p { margin: 0; color: var(--muted); font-size: 15px; }
+
+    .split { display: grid; gap: 48px; align-items: center; grid-template-columns: 1fr; }
+    @media (min-width: 880px) { .split { grid-template-columns: 1fr 1.05fr; } }
+    .split > * { min-width: 0; }
+    .steps { list-style: none; padding: 0; margin: 0; display: grid; gap: 22px; }
+    .steps li { display: grid; grid-template-columns: 34px 1fr; gap: 14px; }
+    .steps .n { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line); display: grid; place-items: center; font-size: 14px; font-weight: 600; }
+    .steps b { display: block; margin-bottom: 2px; }
+    .steps span { color: var(--muted); font-size: 15px; }
+    .term {
+      border-radius: var(--r-xl); background: #141414; color: #d9d9d4; border: 1px solid #2a2a28;
+      font: 13.5px/1.7 ui-monospace, 'Cascadia Mono', Consolas, monospace; overflow: hidden; box-shadow: var(--shadow);
+    }
+    .term-top { display: flex; gap: 7px; padding: 12px 14px; border-bottom: 1px solid #2a2a28; }
+    .term-top i { width: 11px; height: 11px; border-radius: 50%; background: #3a3a38; }
+    .term pre { margin: 0; padding: 20px; overflow-x: auto; white-space: pre; }
+    .term .p { color: #7f7f7a; }
+    .term .c { color: #f0796d; }
+    .term .g { color: #8fd19e; }
+    .term .b { color: #8db3f0; }
+    .agents { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 28px; }
+    .agents span { font-size: 14px; border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; color: var(--muted); }
+
+    .promise { display: grid; gap: 0; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); border: 1px solid var(--line); border-radius: var(--r-xl); overflow: hidden; }
+    .promise div { padding: 28px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); margin: 0 -1px -1px 0; }
+    .promise b { display: block; font-size: 22px; letter-spacing: -.02em; margin-bottom: 4px; }
+    .promise span { color: var(--muted); font-size: 15px; }
+
+    .download { text-align: center; }
+    .download h2 { margin-left: auto; margin-right: auto; }
+    .download .section-lede { margin-left: auto; margin-right: auto; }
+    .platforms { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); max-width: 760px; margin: 0 auto 28px; text-align: left; }
+    .plat { border: 1px solid var(--line); border-radius: var(--r-lg); padding: 18px 20px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    .plat b { font-weight: 600; }
+    .plat small { display: block; color: var(--muted); font-size: 13px; }
+    .tag { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: var(--hover); color: var(--muted); white-space: nowrap; }
+    .tag.ready { background: var(--accent-soft); color: var(--accent-text); }
+    details.note { max-width: 620px; margin: 28px auto 0; text-align: left; border: 1px solid var(--line); border-radius: var(--r-lg); padding: 14px 18px; }
+    details.note summary { cursor: pointer; font-weight: 500; }
+    details.note p { color: var(--muted); font-size: 15px; margin: 10px 0 0; }
+
+    footer { border-top: 1px solid var(--line); padding: 36px 0 48px; color: var(--muted); font-size: 14px; }
+    footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+    footer a { text-decoration: none; }
+    footer a:hover { color: var(--text); }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  </style>
+</head>
+<body>
+  <header class="wrap">
+    <nav>
+      <a class="brand" href="/"><img src="logo.svg" alt="">shadow notes</a>
+      <div class="nav-right">
+        <a class="nav-link opt" href="#features">Features</a>
+        <a class="nav-link opt" href="#agents">For agents</a>
+        <a class="nav-link" href="#download">Download</a>
+        <button class="icon-btn" id="theme" type="button" aria-label="Switch light or dark theme">
+          <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+          <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <main>
+    <div class="wrap hero">
+      <div class="pill"><span class="dot"></span>Works with Claude Code, Codex and Gemini CLI</div>
+      <h1>A notepad your <mark>AI agents</mark> can read.</h1>
+      <p class="lede">shadow notes is a small, fast notepad for Windows. Every note is a plain Markdown file in one folder on your computer. No account, no cloud.</p>
+      <div class="cta">
+        <a class="btn btn-primary" href="#download" data-download>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
+          Download for Windows
+        </a>
+        <a class="btn btn-ghost" href="#agents">How it works</a>
+      </div>
+      <p class="fine" data-version>Windows 10 and 11</p>
+    </div>
+
+    <div class="wrap shot" aria-hidden="true">
+      <div class="window">
+        <aside class="side">
+          <div class="side-head"><img src="logo.svg" alt="">shadow notes</div>
+          <div class="side-body">
+            <div class="search"><span>Search</span><span>Ctrl P</span></div>
+            <div class="row folder"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9l-.8-1.2A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>Inbox</div>
+            <div class="row folder"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9l-.8-1.2A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>Projects</div>
+            <div class="row sub on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v5h6M8 13h8M8 17h6"/></svg>Launch plan<span class="new"></span></div>
+            <div class="row sub"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v5h6M8 13h8M8 17h6"/></svg>Pricing</div>
+            <div class="row folder"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9l-.8-1.2A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>Reading</div>
+            <div class="row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v5h6M8 13h8M8 17h6"/></svg>Welcome</div>
+          </div>
+          <div class="side-foot">Trash</div>
+        </aside>
+        <div class="main">
+          <div class="tabs"><div class="tab on">Launch plan<span class="new"></span></div><div class="tab">Pricing</div></div>
+          <div class="doc">
+            <h3>Launch plan</h3>
+            <p>Keep it small. <span class="hl">One page, one download button.</span></p>
+            <ul>
+              <li class="done"><span class="check done"></span><span>Pick the name</span></li>
+              <li class="done"><span class="check done"></span><span>Point shadownotes.co at the site</span></li>
+              <li><span class="check"></span><span>Ship the Windows installer</span></li>
+              <li><span class="check"></span><span>Tell ten friends</span></li>
+            </ul>
+            <div class="agent-bar"><span class="new"></span>Updated by your agent a moment ago</div>
+          </div>
+          <div class="status"><span>Documents\Shadow</span><span>Saved</span></div>
+        </div>
+      </div>
+    </div>
+
+    <section id="features">
+      <div class="wrap">
+        <p class="eyebrow">Features</p>
+        <h2>Everything a notepad needs. Nothing it doesn't.</h2>
+        <p class="section-lede">Open it, write, close it. Your notes are saved as you type, as ordinary files you can open anywhere.</p>
+        <div class="grid">
+          <div class="card">
+            <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v5h6"/></svg></div>
+            <h4>Plain Markdown files</h4>
+            <p>Every note is a .md file in one folder. Open them in VS Code, Obsidian or Notepad. Back them up however you like.</p>
+          </div>
+          <div class="card">
+            <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M2 14h2M20 14h2M15 13v2M9 13v2"/></svg></div>
+            <h4>Built for AI agents</h4>
+            <p>Point Claude Code or Codex at your notes. When they edit a note, it updates in front of you, with a dot on what changed.</p>
+          </div>
+          <div class="card">
+            <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V4h16v3M9 20h6M12 4v16"/></svg></div>
+            <h4>A real editor</h4>
+            <p>Headings, checklists, highlights, links between notes, tabs and quick search. No Markdown syntax to learn.</p>
+          </div>
+          <div class="card">
+            <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></div>
+            <h4>Pictures, PDFs and video</h4>
+            <p>Paste a screenshot, drop a PDF, or paste a YouTube link. Files are kept next to your notes, not in some database.</p>
+          </div>
+          <div class="card">
+            <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg></div>
+            <h4>Save from the web</h4>
+            <p>Highlight text on any page in Chrome, Edge or Brave and save it. Every highlight from one article lands in one note, with the link.</p>
+          </div>
+          <div class="card">
+            <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
+            <h4>Private by design</h4>
+            <p>No account, no sync, no tracking, no built-in AI. Open source (MIT), so anyone can check what it does.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="agents">
+      <div class="wrap split">
+        <div>
+          <p class="eyebrow">For agents</p>
+          <h2>Your notes, open to the tools you already use.</h2>
+          <p class="section-lede" style="margin-bottom:36px">There is no AI inside shadow notes. Instead, the whole notes folder is ready for the agent you pick.</p>
+          <ol class="steps">
+            <li><span class="n">1</span><div><b>Write as usual</b><span>Notes and web highlights collect in your Inbox.</span></div></li>
+            <li><span class="n">2</span><div><b>Open the folder in your agent</b><span>One click opens Claude Code, Codex, Gemini CLI or Antigravity right in your notes.</span></div></li>
+            <li><span class="n">3</span><div><b>Watch it work</b><span>Notes update live. If you were both editing, nothing is lost: you choose which version to keep.</span></div></li>
+          </ol>
+        </div>
+        <div>
+          <div class="term" role="img" aria-label="A terminal where Claude Code tidies the Inbox into folders">
+            <div class="term-top"><i></i><i></i><i></i></div>
+<pre><span class="p">Documents\Shadow&gt;</span> <span class="c">claude</span> "tidy my Inbox into folders"
+
+<span class="p">Reading AGENTS.md…</span>
+<span class="g">✓</span> Moved 6 notes from Inbox
+  <span class="b">Reading/</span>      3 articles
+  <span class="b">Projects/</span>     Launch plan, Pricing
+  <span class="b">Recipes/</span>      Weeknight dal
+<span class="g">✓</span> Added a summary to <span class="b">Reading/Index.md</span>
+
+<span class="p">Done. shadow notes shows the changes.</span></pre>
+          </div>
+          <div class="agents"><span>Claude Code</span><span>Codex</span><span>Gemini CLI</span><span>Antigravity</span><span>Ollama tools</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap">
+        <div class="promise">
+          <div><b>No account</b><span>Install it and start writing.</span></div>
+          <div><b>No cloud</b><span>Your notes stay in Documents\Shadow.</span></div>
+          <div><b>No lock-in</b><span>Plain files you can take anywhere.</span></div>
+          <div><b>Small and fast</b><span>Opens instantly, stays out of the way.</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="download" class="download">
+      <div class="wrap">
+        <p class="eyebrow">Download</p>
+        <h2>Get shadow notes</h2>
+        <p class="section-lede">Windows first. Mac and Android are on the way.</p>
+        <div class="platforms">
+          <div class="plat"><div><b>Windows</b><small>Windows 10 and 11</small></div><span class="tag ready">Available</span></div>
+          <div class="plat"><div><b>Mac</b><small>Apple silicon and Intel</small></div><span class="tag">Coming later</span></div>
+          <div class="plat"><div><b>Android</b><small>Phones and tablets</small></div><span class="tag">Coming later</span></div>
+        </div>
+        <div class="cta">
+          <a class="btn btn-primary" href="https://github.com/askrojo/shadow-notes/releases/latest/download/shadow-notes-setup.exe" data-download>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
+            Download for Windows
+          </a>
+        </div>
+        <p class="fine" data-version>Windows 10 and 11</p>
+        <details class="note">
+          <summary>Windows says "Windows protected your PC"?</summary>
+          <p>shadow notes is new, so Windows hasn't seen it many times yet. Click <b>More info</b>, then <b>Run anyway</b>. This message goes away once the app is signed and more people have installed it.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span>© 2026 shadow notes</span>
+      <span><a href="#features">Features</a> · <a href="#download">Download</a> · <a href="https://github.com/askrojo/shadow-notes/releases">All releases</a> · <a href="https://github.com/askrojo/shadow-notes">Source code</a></span>
+    </div>
+  </footer>
+
+  <script>
+    // Theme switch: remembers the choice in this browser only.
+    document.getElementById('theme').addEventListener('click', function () {
+      var root = document.documentElement;
+      var dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+      root.dataset.theme = dark ? 'light' : 'dark';
+      try { localStorage.setItem('shadow.site.theme', root.dataset.theme); } catch (e) {}
+    });
+
+    // Show the latest version and size under the download buttons. The page works without it.
+    var DIRECT = 'https://github.com/askrojo/shadow-notes/releases/latest/download/shadow-notes-setup.exe';
+    document.querySelectorAll('.hero [data-download]').forEach(function (a) { a.href = DIRECT; });
+    fetch('https://api.github.com/repos/askrojo/shadow-notes/releases/latest')
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (rel) {
+        if (!rel || !rel.tag_name) return;
+        var exe = (rel.assets || []).filter(function (a) { return a.name === 'shadow-notes-setup.exe'; })[0];
+        var size = exe ? ' · ' + Math.max(1, Math.round(exe.size / 1048576)) + ' MB' : '';
+        document.querySelectorAll('[data-version]').forEach(function (el) {
+          el.textContent = 'Version ' + rel.tag_name.replace(/^v/, '') + size + ' · Windows 10 and 11';
+        });
+      })
+      .catch(function () {});
+  </script>
+</body>
+</html>

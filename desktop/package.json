@@ -1,0 +1,43 @@
+{
+  "name": "shadow-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-opener": "^2.7.3",
+    "@tiptap/extension-bullet-list": "^3.35.1",
+    "@tiptap/extension-hard-break": "^3.35.1",
+    "@tiptap/extension-highlight": "^3.35.1",
+    "@tiptap/extension-link": "^3.35.1",
+    "@tiptap/extension-placeholder": "^3.35.1",
+    "@tiptap/extension-task-item": "^3.35.1",
+    "@tiptap/extension-task-list": "^3.35.1",
+    "@tiptap/extension-text": "^3.35.1",
+    "@tiptap/pm": "^3.35.1",
+    "@tiptap/react": "^3.35.1",
+    "@tiptap/starter-kit": "^3.35.1",
+    "lucide-react": "^1.84.0",
+    "markdown-it-mark": "^4.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tiptap-markdown": "^0.9.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0",
+    "@tiptap/core": "^3.35.1",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^5.2.0",
+    "jsdom": "^31.0.1",
+    "typescript": "~5.8.3",
+    "vite": "^6.4.6",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,539 @@
+// Typed access to the Shadow folder. Inside the desktop app every call goes to the
+// Rust side (src-tauri/src/vault.rs). In a plain browser (`npm run dev` without
+// Tauri) it falls back to an in-memory folder so the UI can be worked on quickly.
+
+import { invoke, convertFileSrc } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+
+export type Entry = {
+  name: string;
+  path: string;
+  kind: 'folder' | 'note';
+  children?: Entry[];
+};
+
+export type Hit = { path: string; title: string; snippet: string };
+export type Trashed = { id: string; original: string; kind: 'folder' | 'note'; deletedAt: number };
+
+/** The result of a save. `conflict` means the file changed on disk since it was read, so nothing was written. */
+export type Saved = { status: 'saved' } | { status: 'conflict'; disk: string };
+
+/** What changed in the notes folder outside the app (or by the app itself; the editor tells them apart). */
+export type Changes = {
+  /** Notes and folders written, created or removed. */
+  paths: string[];
+  /** Moved or renamed, as [from, to]. */
+  renamed: [string, string][];
+  /** Something appeared, disappeared or moved. */
+  structure: boolean;
+  /** Something changed in the trash. */
+  trash: boolean;
+};
+
+/** A file a note links to, found on disk. */
+export type Found = {
+  /** Full path on this computer. */
+  path: string;
+  /** Path inside the notes folder. */
+  rel: string;
+  size: number;
+  /** Found by file name because the link no longer pointed at it. */
+  moved: boolean;
+};
+
+/** What a link card shows. `image` is a data: URL or empty. */
+export type Preview = { url: string; title: string; site: string; description: string; image: string };
+
+/** Whether the browser extension can save into the notes folder. */
+export type BrowserExtension = {
+  /** Browsers that can reach the app ("Chrome", "Edge", "Brave"). */
+  browsers: string[];
+  /** The copy of the extension that came with the app, for "Load unpacked". */
+  extensionFolder: string | null;
+  /** The Chrome Web Store page, once the extension is listed there. */
+  storeUrl: string | null;
+};
+
+/** Something that can open the notes folder: the file manager, a terminal, or an installed agent. */
+export type Launcher = { id: string; label: string; kind: 'files' | 'terminal' | 'agent' | 'editor' };
+
+export interface Vault {
+  info(): Promise<string>;
+  tree(): Promise<Entry[]>;
+  read(path: string): Promise<string>;
+  /**
+   * Saves a note. With `expected` (the text the app last read or wrote), nothing is
+   * written if the file holds something else by now, and that text comes back.
+   */
+  write(path: string, content: string, expected?: string): Promise<Saved>;
+  /** Puts `content` in the trash as a deleted copy of the note at `path`. */
+  trashCopy(path: string, content: string): Promise<void>;
+  /** Calls `listener` whenever something changes in the notes folder. Returns a function that stops it. */
+  onChange(listener: (changes: Changes) => void): () => void;
+  createNote(folder: string, title: string): Promise<string>;
+  createFolder(parent: string, name: string): Promise<string>;
+  rename(path: string, name: string): Promise<string>;
+  /** Moves a note or folder into `folder` ("" is the top) and returns its new path. */
+  move(path: string, folder: string): Promise<string>;
+  search(query: string): Promise<Hit[]>;
+  /** Moves a note or folder to the trash. */
+  remove(path: string): Promise<void>;
+  trash(): Promise<Trashed[]>;
+  /** Puts a trashed item back where it was and returns its path. */
+  restore(id: string): Promise<string>;
+  deleteForever(id: string): Promise<void>;
+  emptyTrash(): Promise<void>;
+  /** Removes a note with nothing written in it, or an empty folder. False if it was kept. */
+  discard(path: string): Promise<boolean>;
+  /** What can open the notes folder on this computer ("Open folder in…"). */
+  launchers(): Promise<Launcher[]>;
+  /** Opens the notes folder with one of `launchers()`. */
+  openFolderIn(id: string): Promise<void>;
+  /** Copies a file into Attachments/<year>-<month>/ and returns its path in the notes folder. */
+  saveAttachment(name: string, bytes: Uint8Array): Promise<string>;
+  /** Saves a picture on the system clipboard as `name`; null when there is none. */
+  pasteImage(name: string): Promise<string | null>;
+  /** The file the note at `note` links to as `target`, or null. */
+  findAttachment(note: string, target: string): Promise<Found | null>;
+  /** A URL the window can show a found file with. */
+  fileUrl(found: Found): string;
+  /** Opens an attached file in its usual app, or shows it in File Explorer. */
+  openAttachment(rel: string, reveal?: boolean): Promise<void>;
+  /** Title, site and picture of a web page, for a link card. */
+  linkPreview(url: string): Promise<Preview>;
+  /** Whether saving from the browser is set up. */
+  browserExtension(): Promise<BrowserExtension>;
+  /** Sets up saving from the browser again. */
+  connectBrowsers(): Promise<void>;
+  /** Shows the extension's folder in File Explorer. */
+  showExtensionFolder(): Promise<void>;
+}
+
+const tauriVault: Vault = {
+  info: () => invoke('vault_info'),
+  tree: () => invoke('list_tree'),
+  read: (path) => invoke('read_note', { path }),
+  write: (path, content, expected) => invoke('write_note', { path, content, expected: expected ?? null }),
+  trashCopy: (path, content) => invoke('trash_copy', { path, content }),
+  onChange: (listener) => {
+    let stop: (() => void) | null = null;
+    let stopped = false;
+    void listen<Changes>('vault-changed', (e) => listener(e.payload)).then((un) => (stopped ? un() : (stop = un)));
+    return () => {
+      stopped = true;
+      stop?.();
+    };
+  },
+  createNote: (folder, title) => invoke('create_note', { folder, title }),
+  createFolder: (parent, name) => invoke('create_folder', { parent, name }),
+  rename: (path, name) => invoke('rename_entry', { path, name }),
+  move: (path, folder) => invoke('move_entry', { path, folder }),
+  search: (query) => invoke('search_notes', { query }),
+  remove: (path) => invoke('delete_entry', { path }),
+  trash: () => invoke('list_trash'),
+  restore: (id) => invoke('restore_entry', { id }),
+  deleteForever: (id) => invoke('delete_forever', { id }),
+  emptyTrash: () => invoke('empty_trash'),
+  discard: (path) => invoke('discard_entry', { path }),
+  launchers: () => invoke('list_launchers'),
+  openFolderIn: (id) => invoke('open_folder_in', { id }),
+  saveAttachment: (name, bytes) => invoke('save_attachment', bytes, { headers: { 'x-file-name': encodeURIComponent(name) } }),
+  pasteImage: (name) => invoke('paste_image', { name }),
+  findAttachment: (note, target) => invoke('find_attachment', { note, target }),
+  fileUrl: (found) => convertFileSrc(found.path),
+  openAttachment: (rel, reveal = false) => invoke('open_attachment', { rel, reveal }),
+  linkPreview: (url) => invoke('link_preview', { url }),
+  browserExtension: () => invoke('browser_extension'),
+  connectBrowsers: () => invoke('connect_browsers'),
+  showExtensionFolder: () => invoke('show_extension_folder'),
+};
+
+/** Stands in for an agent editing the folder, in the browser preview and in tests. */
+export type FakeAgent = {
+  read(path: string): string | undefined;
+  write(path: string, content: string): void;
+  remove(path: string): void;
+  rename(from: string, to: string): void;
+};
+
+/** In-memory stand-in with the same naming rules as the Rust side (simplified). */
+export function memoryVault(seed: Record<string, string> = {}): Vault & { agent: FakeAgent } {
+  const files = new Map<string, string>(Object.entries(seed));
+  const listeners = new Set<(c: Changes) => void>();
+  const notify = (c: Partial<Changes>) =>
+    listeners.forEach((l) => l({ paths: [], renamed: [], structure: false, trash: false, ...c }));
+  // Like the folder watch in the app, which also reports the app's own changes a moment later.
+  const echo = (c: Partial<Changes>) => void setTimeout(() => notify(c), 150);
+  const folders = new Set<string>(['Inbox']);
+  const blobs = new Map<string, { url: string; size: number }>();
+  const trashed = new Map<string, Trashed>();
+  for (const p of files.keys()) {
+    const parts = p.split('/');
+    for (let i = 1; i < parts.length; i++) folders.add(parts.slice(0, i).join('/'));
+  }
+  const join = (dir: string, name: string) => (dir ? `${dir}/${name}` : name);
+  const exists = (p: string) => files.has(p) || folders.has(p);
+  const unique = (dir: string, base: string, ext: string) => {
+    let p = join(dir, base + ext);
+    for (let n = 2; exists(p); n++) p = join(dir, `${base} ${n}${ext}`);
+    return p;
+  };
+  const clean = (s: string) => s.replace(/[<>:"/\\|?*]/g, '-').trim().replace(/^\.+|[. ]+$/g, '');
+  const build = (dir: string): Entry[] => {
+    const inDir = (p: string) => p.slice(0, Math.max(0, p.lastIndexOf('/'))) === dir;
+    const out: Entry[] = [
+      ...[...folders].filter(inDir).map((p) => ({ name: p.split('/').pop()!, path: p, kind: 'folder' as const, children: build(p) })),
+      ...[...files.keys()].filter(inDir).map((p) => ({ name: p.split('/').pop()!, path: p, kind: 'note' as const })),
+    ];
+    return out.sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) : a.kind === 'folder' ? -1 : 1));
+  };
+  const move = (from: string, to: string) => {
+    for (const [p, c] of [...files]) if (p === from || p.startsWith(from + '/')) { files.delete(p); files.set(to + p.slice(from.length), c); }
+    for (const p of [...folders]) if (p === from || p.startsWith(from + '/')) { folders.delete(p); folders.add(to + p.slice(from.length)); }
+  };
+  return {
+    info: async () => '(in-memory preview: nothing is saved to disk)',
+    tree: async () => build(''),
+    read: async (p) => {
+      if (!files.has(p)) throw new Error(`not found: ${p}`);
+      return files.get(p)!;
+    },
+    write: async (p, c, expected) => {
+      if (expected !== undefined && files.has(p) && files.get(p) !== expected) return { status: 'conflict', disk: files.get(p)! };
+      const isNew = !files.has(p);
+      files.set(p, c);
+      echo({ paths: [p], structure: isNew });
+      return { status: 'saved' };
+    },
+    trashCopy: async (p, c) => {
+      const id = `${Date.now()}/${p.split('/').pop()}`;
+      trashed.set(id, { id, original: p, kind: 'note', deletedAt: Date.now() });
+      files.set(`.trash/${id}`, c);
+      echo({ trash: true });
+    },
+    onChange: (l) => {
+      listeners.add(l);
+      return () => void listeners.delete(l);
+    },
+    agent: {
+      read: (p) => files.get(p),
+      write: (p, c) => {
+        const isNew = !files.has(p);
+        files.set(p, c);
+        for (let d = parentOf(p); d; d = parentOf(d)) folders.add(d);
+        notify({ paths: [p], structure: isNew });
+      },
+      remove: (p) => {
+        files.delete(p);
+        notify({ paths: [p], structure: true });
+      },
+      rename: (from, to) => {
+        move(from, to);
+        notify({ renamed: [[from, to]], structure: true });
+      },
+    },
+    createNote: async (dir, title) => {
+      const p = unique(dir, clean(title).replace(/\.md$/i, '') || 'Untitled', '.md');
+      files.set(p, '');
+      echo({ paths: [p], structure: true });
+      return p;
+    },
+    createFolder: async (parent, name) => {
+      const p = unique(parent, clean(name) || 'New folder', '');
+      folders.add(p);
+      echo({ paths: [p], structure: true });
+      return p;
+    },
+    rename: async (p, name) => {
+      let n = clean(name);
+      if (!n) throw new Error('name is empty');
+      if (files.has(p) && !/\.md$/i.test(n)) n += '.md';
+      const to = join(p.slice(0, Math.max(0, p.lastIndexOf('/'))), n);
+      if (to === p) return p;
+      if (exists(to)) throw new Error(`"${n}" already exists`);
+      move(p, to);
+      echo({ renamed: [[p, to]], structure: true });
+      return to;
+    },
+    move: async (p, folder) => {
+      if (folder === p || folder.startsWith(p + '/')) throw new Error('cannot move a folder into itself');
+      const to = join(folder, p.split('/').pop()!);
+      if (to === p) return p;
+      if (exists(to)) throw new Error(`"${p.split('/').pop()}" already exists there`);
+      move(p, to);
+      echo({ renamed: [[p, to]], structure: true });
+      return to;
+    },
+    search: async (q) => {
+      const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+      const hits: (Hit & { rank: number })[] = [];
+      for (const [path, text] of files) {
+        if (path.startsWith('.trash/')) continue;
+        const title = titleOf(path);
+        const lp = path.toLowerCase();
+        const base = /^(agents|claude)\.md$/.test(lp) ? 2 : 0;
+        if (words.every((w) => lp.includes(w))) hits.push({ rank: base, path, title, snippet: '' });
+        else if (words.every((w) => lp.includes(w) || text.toLowerCase().includes(w))) {
+          const line = text.split('\n').find((l) => l.toLowerCase().includes(words[0])) ?? '';
+          hits.push({ rank: base + 1, path, title, snippet: line.trim().replace(/^[#\-*> ]+/, '').slice(0, 140) });
+        }
+      }
+      hits.sort((a, b) => a.rank - b.rank || a.title.localeCompare(b.title));
+      return hits.slice(0, 50).map(({ rank: _r, ...h }) => h);
+    },
+    remove: async (p) => {
+      const id = `${Date.now()}/${p.split('/').pop()}`;
+      trashed.set(id, { id, original: p, kind: files.has(p) ? 'note' : 'folder', deletedAt: Date.now() });
+      move(p, `.trash/${id}`);
+      echo({ paths: [p], structure: true, trash: true });
+    },
+    trash: async () => [...trashed.values()].sort((a, b) => b.deletedAt - a.deletedAt),
+    restore: async (id) => {
+      const t = trashed.get(id);
+      if (!t) throw new Error('not in the trash');
+      const dir = parentOf(t.original);
+      for (let d = dir; d; d = parentOf(d)) folders.add(d);
+      const name = titleOf(t.original);
+      const to = exists(t.original) ? unique(dir, name, t.kind === 'note' ? '.md' : '') : t.original;
+      move(`.trash/${id}`, to);
+      trashed.delete(id);
+      echo({ paths: [to], structure: true, trash: true });
+      return to;
+    },
+    deleteForever: async (id) => {
+      trashed.delete(id);
+      for (const p of [...files.keys()]) if (p.startsWith(`.trash/${id}`)) files.delete(p);
+      for (const p of [...folders]) if (p.startsWith(`.trash/${id}`)) folders.delete(p);
+    },
+    emptyTrash: async () => {
+      for (const id of [...trashed.keys()]) {
+        trashed.delete(id);
+        for (const p of [...files.keys()]) if (p.startsWith(`.trash/${id}`)) files.delete(p);
+        for (const p of [...folders]) if (p.startsWith(`.trash/${id}`)) folders.delete(p);
+      }
+    },
+    discard: async (p) => {
+      if (p === 'Inbox') return false;
+      if (files.has(p)) {
+        if (files.get(p)!.trim()) return false;
+        files.delete(p);
+        return true;
+      }
+      if (folders.has(p)) {
+        const inside = (q: string) => q.startsWith(p + '/');
+        if ([...files.keys()].some(inside) || [...folders].some(inside)) return false;
+        folders.delete(p);
+        return true;
+      }
+      return false;
+    },
+    launchers: async () => [
+      { id: 'files', label: 'File Explorer', kind: 'files' },
+      { id: 'terminal', label: 'Terminal', kind: 'terminal' },
+      { id: 'claude', label: 'Claude Code', kind: 'agent' },
+    ],
+    openFolderIn: async () => {
+      throw new Error('The browser preview has no folder to open.');
+    },
+    saveAttachment: async (name, bytes) => {
+      const now = new Date();
+      const dir = `Attachments/${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+      const clean = name.replace(/[<>:"/\\|?*]/g, '-').trim() || 'Attachment';
+      const dot = clean.lastIndexOf('.');
+      const [base, ext] = dot > 0 ? [clean.slice(0, dot), clean.slice(dot)] : [clean, ''];
+      let p = `${dir}/${base}${ext}`;
+      for (let n = 2; blobs.has(p); n++) p = `${dir}/${base} ${n}${ext}`;
+      blobs.set(p, { url: URL.createObjectURL(new Blob([bytes as BlobPart])), size: bytes.length });
+      return p;
+    },
+    findAttachment: async (note, target) => {
+      const rel = joinLink(parentOf(note), target);
+      const hit = rel && blobs.get(rel);
+      if (rel && hit) return { path: hit.url, rel, size: hit.size, moved: false };
+      const name = decodeTarget(target).split('/').pop() ?? '';
+      for (const [p, b] of blobs) if (p.split('/').pop() === name) return { path: b.url, rel: p, size: b.size, moved: true };
+      return null;
+    },
+    fileUrl: (found) => found.path,
+    pasteImage: async () => null,
+    openAttachment: async () => {
+      throw new Error('The browser preview cannot open files.');
+    },
+    linkPreview: async (url) => {
+      const u = new URL(url);
+      return { url, title: `A page on ${u.hostname}`, site: u.hostname.replace(/^www\./, ''), description: 'Link cards show the page title and picture in the app.', image: '' };
+    },
+    browserExtension: async () => ({ browsers: ['Chrome', 'Edge'], extensionFolder: 'C:\\Users\\you\\AppData\\Local\\shadow notes\\extension', storeUrl: null }),
+    connectBrowsers: async () => {},
+    showExtensionFolder: async () => {
+      throw new Error('The browser preview has no folder to show.');
+    },
+  };
+}
+
+const inTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+
+const preview = inTauri
+  ? null
+  : memoryVault({
+      'Welcome.md':
+        '# Welcome to shadow notes\n\nThis is a preview running in the browser. Nothing here is saved.\n\n- [x] Notes are plain `.md` files\n- [ ] Highlights land in **Inbox**\n\nOpen your coding agent in your notes folder and ask it to tidy things up.\n',
+      'Ideas/Pricing.md': '## Pricing notes\n\n1. Keep it free\n2. Open source\n',
+    });
+
+// Paths the app itself changed in the last few seconds. The folder watch reports
+// those changes too, a moment later; this tells them apart from an agent's.
+const OWN_MS = 3000;
+const own = new Map<string, number>();
+function markOwn(...paths: (string | null | undefined)[]) {
+  const now = Date.now();
+  for (const [p, t] of own) if (now - t > OWN_MS) own.delete(p);
+  for (const p of paths) if (p) own.set(p, now);
+}
+
+/** True if the app itself changed `path` (or a folder holding it) a moment ago. */
+export function changedByApp(path: string): boolean {
+  const now = Date.now();
+  for (let p = path; p; p = parentOf(p)) {
+    const t = own.get(p);
+    if (t !== undefined && now - t <= OWN_MS) return true;
+  }
+  return false;
+}
+
+/** Notes every path a call changes, before and after it runs. */
+function tracked(v: Vault): Vault {
+  const after = async <T,>(run: Promise<T>, ...paths: string[]): Promise<T> => {
+    markOwn(...paths);
+    const out = await run;
+    markOwn(...paths, typeof out === 'string' ? out : null);
+    return out;
+  };
+  const join = (dir: string, name: string) => (dir ? `${dir}/${name}` : name);
+  return {
+    ...v,
+    write: (p, c, e) => after(v.write(p, c, e), p),
+    createNote: (f, t) => after(v.createNote(f, t)),
+    createFolder: (f, n) => after(v.createFolder(f, n)),
+    rename: (p, n) => after(v.rename(p, n), p),
+    move: (p, f) => after(v.move(p, f), p, join(f, p.split('/').pop() ?? p)),
+    remove: (p) => after(v.remove(p), p),
+    restore: (id) => after(v.restore(id)),
+    discard: (p) => after(v.discard(p), p),
+    saveAttachment: (n, b) => after(v.saveAttachment(n, b)),
+    pasteImage: (n) => after(v.pasteImage(n)),
+  };
+}
+
+export const vault: Vault = tracked(preview ?? tauriVault);
+
+// In the browser preview, `shadowAgent.write("Welcome.md", "…")` in the console
+// plays the part of an agent editing the folder.
+if (preview && typeof window !== 'undefined') (window as unknown as { shadowAgent: FakeAgent }).shadowAgent = preview.agent;
+
+export const isPreview = !inTauri;
+
+/** A link target as a path: without `<>`, with `%20` and the like decoded. */
+export function decodeTarget(target: string): string {
+  let t = target.trim();
+  if (t.startsWith('<') && t.endsWith('>')) t = t.slice(1, -1);
+  try {
+    t = decodeURIComponent(t);
+  } catch {
+    /* leave it as written */
+  }
+  return t.replace(/\\/g, '/');
+}
+
+/** True for a link to a website, an email, an anchor or an absolute path. */
+export function isExternal(target: string): boolean {
+  const t = target.trim().replace(/^</, '');
+  if (!t || t.startsWith('/') || t.startsWith('#')) return true;
+  const colon = t.indexOf(':');
+  return colon >= 0 && !t.slice(0, colon).includes('/');
+}
+
+/** `dir` joined with a relative link, `.` and `..` worked out; null if it leaves the notes folder. */
+export function joinLink(dir: string, target: string): string | null {
+  if (isExternal(target)) return null;
+  const parts = dir.split('/').filter(Boolean);
+  for (const p of decodeTarget(target).split('/')) {
+    if (!p || p === '.') continue;
+    if (p === '..') {
+      if (!parts.length) return null;
+      parts.pop();
+    } else parts.push(p);
+  }
+  return parts.length ? parts.join('/') : null;
+}
+
+/** The link a note in `fromDir` writes for a file at `rel`; `<…>` when it has spaces. */
+export function linkTo(fromDir: string, rel: string): string {
+  const from = fromDir.split('/').filter(Boolean);
+  const to = rel.split('/').filter(Boolean);
+  let common = 0;
+  while (common < from.length && common < to.length && from[common] === to[common]) common++;
+  const link = [...Array(from.length - common).fill('..'), ...to.slice(common)].join('/');
+  return /[\s()<>]/.test(link) ? `<${link.replace(/</g, '%3C').replace(/>/g, '%3E')}>` : link;
+}
+
+export function parentOf(path: string): string {
+  const i = path.lastIndexOf('/');
+  return i < 0 ? '' : path.slice(0, i);
+}
+
+export function titleOf(path: string): string {
+  return (path.split('/').pop() ?? path).replace(/\.md$/i, '');
+}
+
+let revealed = false;
+
+/**
+ * The desktop window starts hidden (see tauri.conf.json). Call this once the first
+ * screen has rendered. Safe to call often.
+ */
+export function revealWindow(): void {
+  if (revealed || !inTauri) return;
+  revealed = true;
+  // Not requestAnimationFrame: browsers pause it while the window is hidden.
+  window.setTimeout(async () => {
+    const { getCurrentWindow } = await import('@tauri-apps/api/window');
+    const win = getCurrentWindow();
+    await win.show();
+    await win.setFocus();
+  }, 0);
+}
+
+/**
+ * The link as it should be opened, or null if it should not be opened at all.
+ * Only web and mail links leave the app: a note can hold any link text (an agent
+ * or a pasted page may have written it), and other kinds such as `file:`,
+ * `ms-msdt:` or `search-ms:` can start programs on Windows.
+ */
+export function safeLink(href: string): string | null {
+  const text = href.trim();
+  // Control characters and spaces have no business in a link; browsers drop some
+  // of them silently, which can change where the link goes.
+  if (!text || /[\u0000-\u0020\u007f]/.test(text)) return null;
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return null;
+  }
+  if (url.protocol === 'mailto:') return url.href;
+  if ((url.protocol === 'https:' || url.protocol === 'http:') && url.hostname) return url.href;
+  return null;
+}
+
+/** Opens a web or mail link in the default browser or mail app. Anything else is ignored. */
+export async function openLink(href: string): Promise<void> {
+  const url = safeLink(href);
+  if (!url) return;
+  if (inTauri) {
+    const { openUrl } = await import('@tauri-apps/plugin-opener');
+    await openUrl(url);
+  } else {
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+}

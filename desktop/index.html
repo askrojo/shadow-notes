@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>shadow notes</title>
+    <meta name="color-scheme" content="light dark" />
+    <style>
+      /* Painted before the app's CSS loads, so the first frame is never the wrong colour. */
+      html { background: #ffffff; }
+      @media (prefers-color-scheme: dark) { html:not([data-theme='light']) { background: #1c1c1c; } }
+      html[data-theme='dark'] { background: #1c1c1c; }
+    </style>
+    <script src="/theme.js"></script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

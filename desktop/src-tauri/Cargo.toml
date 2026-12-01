@@ -1,0 +1,40 @@
+[package]
+name = "shadow"
+version = "0.1.0"
+description = "Shadow: a local notepad your AI agents can work in"
+edition = "2021"
+
+[lib]
+name = "shadow_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["protocol-asset"] }
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+notify-debouncer-full = "0.8.0"
+ureq = { version = "2", default-features = false, features = ["tls", "gzip"] }
+url = "2"
+# Reading a screenshot from the clipboard when the window is not handed it.
+arboard = { version = "3", default-features = false, features = ["image-data"] }
+png = "0.18"
+# Finding Documents\Shadow when the browser starts the app as the extension's helper.
+dirs = "7"
+
+[target.'cfg(windows)'.dependencies]
+# Registering that helper with Chrome, Edge and Brave.
+winreg = "0.56"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

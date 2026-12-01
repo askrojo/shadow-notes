@@ -1,0 +1,7 @@
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+
+# Built by scripts/pack-extension.mjs
+extension-store/*.zip
