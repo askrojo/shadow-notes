@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { EditorContent, useEditor } from '@tiptap/react';
+import { countWords } from './time';
 import { noteExtensions, getMarkdown, parseMarkdown, markdownOf, replaceDocument } from './extensions';
 import { Toolbar } from './Toolbar';
 import { LinkBubble } from './LinkBubble';
@@ -39,7 +40,10 @@ type Props = {
   notes: string[];
   /** Where the cursor goes once the note is loaded. */
   focus: 'title' | 'body';
+  /** How many words the note has, reported as it changes. */
+  onWords?: (words: number) => void;
 };
+
 
 /**
  * Loads a note from disk, then hands it to the editor. The parent remounts this
@@ -86,6 +90,7 @@ function LoadedEditor({
   onOpenWikilink,
   notes,
   focus,
+  onWords,
 }: Props & { initial: string }) {
   // The file's text as the app last read or wrote it. Saves only go ahead while
   // the file still holds exactly this, so an agent's edit is never overwritten.
@@ -194,6 +199,26 @@ function LoadedEditor({
       timer.current = window.setTimeout(() => void flush(), SAVE_DELAY_MS);
     },
   });
+
+  // The word count in the status bar, worked out a moment after typing stops.
+  useEffect(() => {
+    if (!editor || !onWords) return;
+    let t: number | undefined;
+    const count = () => {
+      if (!editor.isDestroyed) onWords(countWords(editor.state.doc.textBetween(0, editor.state.doc.content.size, ' ', ' ')));
+    };
+    const later = ({ transaction }: { transaction: { docChanged: boolean } }) => {
+      if (!transaction.docChanged) return;
+      window.clearTimeout(t);
+      t = window.setTimeout(count, 250);
+    };
+    count();
+    editor.on('transaction', later);
+    return () => {
+      window.clearTimeout(t);
+      editor.off('transaction', later);
+    };
+  }, [editor, onWords]);
 
   /** Copies files into the notes folder and adds them to the note, at `at` or the cursor. */
   attachRef.current = (files, at) => {

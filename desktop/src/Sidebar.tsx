@@ -41,6 +41,9 @@ type Props = {
   changed: Set<string>;
   /** Opens the notes folder in File Explorer, a terminal or an agent. */
   onOpenFolderIn: (id: string) => void;
+  /** Shows the welcome tour again. */
+  onShowWelcome: () => void;
+  onShowShortcuts: () => void;
 };
 
 const DRAG_TYPE = 'application/x-shadow-path';
@@ -51,6 +54,16 @@ const isAgentFile = (p: string) => /^(AGENTS|CLAUDE)\.md$/i.test(p);
 type Menu = { entry: Entry; x: number; y: number };
 
 const isUnder = (path: string, dir: string) => path === dir || path.startsWith(dir + '/');
+
+// Whether "For your agents" is open, remembered between launches. Folded until opened.
+const AGENTS_KEY = 'shadow.agentsOpen';
+function loadAgentsOpen(): boolean {
+  try {
+    return localStorage.getItem(AGENTS_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 export function Sidebar(p: Props) {
   const [editing, setEditing] = useState<string | null>(null);
@@ -66,6 +79,16 @@ export function Sidebar(p: Props) {
   // Set when a drag was turned back into a click, so the click that may follow is not counted twice.
   const handled = useRef<string | null>(null);
   const clearSelection = () => setSelected(new Set());
+  const [agentsOpen, setAgentsOpen] = useState(loadAgentsOpen);
+  const toggleAgents = () =>
+    setAgentsOpen((o) => {
+      try {
+        localStorage.setItem(AGENTS_KEY, o ? '0' : '1');
+      } catch {
+        /* storage unavailable: the choice just won't be remembered */
+      }
+      return !o;
+    });
 
   // Rows in the order they show on screen, for Shift+click ranges.
   const visible: string[] = [];
@@ -75,7 +98,7 @@ export function Sidebar(p: Props) {
       if (e.kind === 'folder' && p.expanded.has(e.path) && e.children) walk(e.children);
     });
   walk(p.tree.filter((e) => !isAgentFile(e.path)));
-  walk(p.tree.filter((e) => isAgentFile(e.path)));
+  if (agentsOpen) walk(p.tree.filter((e) => isAgentFile(e.path)));
   // Paths can go stale after a rename, move or delete; only count rows still on screen.
   const picked = visible.filter((v) => selected.has(v));
 
@@ -369,11 +392,21 @@ export function Sidebar(p: Props) {
         </div>
       )}
       {p.tree.some((e) => isAgentFile(e.path)) && (
-        <div className="agent-files">
-          <div className="section-label" title="Your coding agents read these first. Edit them to tell agents how to treat your notes.">
+        <div className={`agent-files${agentsOpen ? ' open' : ''}`}>
+          <button
+            className="section-label section-toggle"
+            onClick={toggleAgents}
+            aria-expanded={agentsOpen}
+            title="Your coding agents read these first. Edit them to tell agents how to treat your notes."
+          >
+            <span className={`chev${agentsOpen ? ' open' : ''}`} aria-hidden>
+              <ChevronRight />
+            </span>
             For your agents
+          </button>
+          <div className={`collapse${agentsOpen ? ' open' : ''}`} inert={!agentsOpen}>
+            <ul className="tree-plain">{p.tree.filter((e) => isAgentFile(e.path)).map((e) => row(e, 0))}</ul>
           </div>
-          <ul className="tree-plain">{p.tree.filter((e) => isAgentFile(e.path)).map((e) => row(e, 0))}</ul>
         </div>
       )}
       <SidebarFooter
@@ -386,6 +419,8 @@ export function Sidebar(p: Props) {
         onDeleteForever={p.onDeleteForever}
         onEmpty={p.onEmptyTrash}
         onOpenFolderIn={p.onOpenFolderIn}
+        onShowWelcome={p.onShowWelcome}
+        onShowShortcuts={p.onShowShortcuts}
       />
       {menu && (
         <RowMenu

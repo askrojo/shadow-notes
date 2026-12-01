@@ -3,6 +3,10 @@ import { Sidebar } from './Sidebar';
 import { Tabs } from './Tabs';
 import { TitleBar } from './TitleBar';
 import { QuickSearch } from './QuickSearch';
+import { Welcome, welcomeSeen } from './Welcome';
+import { EmptyState } from './EmptyState';
+import { ago } from './time';
+import { Shortcuts } from './Shortcuts';
 import { NoteEditor, type EditorHandle, type SaveState } from './NoteEditor';
 import { vault, parentOf, titleOf, isPreview, revealWindow, changedByApp, type Changes, type Entry, type Trashed } from './vault';
 import { linkTarget, resolveWikilink } from './wikilinks';
@@ -91,6 +95,47 @@ function saveFresh(s: Set<string>) {
   }
 }
 
+// Notes opened lately, newest first, for the screen shown when no note is open.
+const RECENT_KEY = 'shadow.recent';
+function loadRecent(): string[] {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]');
+    return Array.isArray(v) ? v.filter((p): p is string => typeof p === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+function saveRecent(r: string[]) {
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(r));
+  } catch {
+    /* storage unavailable: the list just starts empty */
+  }
+}
+
+// Sidebar width and whether it is hidden, remembered between launches.
+const SIDE_KEY = 'shadow.sidebar';
+const SIDE_DEFAULT = 272;
+const SIDE_MIN = 220;
+const SIDE_MAX = 480;
+type SideState = { width: number; hidden: boolean };
+const clampSide = (w: number) => Math.round(Math.min(SIDE_MAX, Math.max(SIDE_MIN, w)));
+function loadSide(): SideState {
+  try {
+    const v = JSON.parse(localStorage.getItem(SIDE_KEY) ?? 'null') as Partial<SideState> | null;
+    return { width: clampSide(Number(v?.width) || SIDE_DEFAULT), hidden: v?.hidden === true };
+  } catch {
+    return { width: SIDE_DEFAULT, hidden: false };
+  }
+}
+function saveSide(s: SideState) {
+  try {
+    localStorage.setItem(SIDE_KEY, JSON.stringify(s));
+  } catch {
+    /* storage unavailable: the sidebar just starts at its usual width */
+  }
+}
+
 export default function App() {
   const [root, setRoot] = useState('');
   const [tree, setTree] = useState<Entry[]>([]);
@@ -100,6 +145,30 @@ export default function App() {
   const [save, setSave] = useState<{ state: SaveState; message?: string }>({ state: 'saved' });
   const [notice, setNotice] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
+  const [side, setSide] = useState(loadSide);
+  useEffect(() => saveSide(side), [side]);
+  const toggleSidebar = () => setSide((s) => ({ ...s, hidden: !s.hidden }));
+  /** Drags the sidebar's right edge to resize it. A double-click puts it back to its usual width. */
+  const startResize = (ev: React.PointerEvent<HTMLDivElement>) => {
+    if (ev.button !== 0) return;
+    ev.preventDefault();
+    const handle = ev.currentTarget;
+    handle.setPointerCapture(ev.pointerId);
+    document.body.classList.add('resizing');
+    const move = (e: PointerEvent) => setSide((s) => ({ ...s, width: clampSide(e.clientX) }));
+    const up = () => {
+      document.body.classList.remove('resizing');
+      handle.removeEventListener('pointermove', move);
+      handle.removeEventListener('pointerup', up);
+      handle.removeEventListener('pointercancel', up);
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', up);
+    handle.addEventListener('pointercancel', up);
+  };
+  const [welcome, setWelcome] = useState(() => !welcomeSeen());
+  const [keysOpen, setKeysOpen] = useState(false);
+  const closeKeys = useCallback(() => setKeysOpen(false), []);
   const editorRef = useRef<EditorHandle | null>(null);
   const [focus, setFocus] = useState<'title' | 'body'>('body');
   // Bumped whenever a different note is shown, so the editor remounts then and only then.
@@ -148,6 +217,20 @@ export default function App() {
       return next;
     });
   }, [tree]);
+  const [recent, setRecent] = useState(loadRecent);
+  useEffect(() => {
+    if (!active) return;
+    setRecent((r) => {
+      const next = [active, ...r.filter((p) => p !== active)].slice(0, 12);
+      saveRecent(next);
+      return next;
+    });
+  }, [active]);
+  const recentNotes = useMemo(() => {
+    const exist = new Set(notes);
+    return recent.filter((p) => exist.has(p) && !isAgentFile(p)).slice(0, 5);
+  }, [recent, notes]);
+
   // Opening a note clears its mark.
   useEffect(() => {
     if (active) setChanged((s) => (s.has(active) ? new Set([...s].filter((p) => p !== active)) : s));
@@ -576,6 +659,12 @@ export default function App() {
       } else if (k === 'p') {
         e.preventDefault();
         setSearching(true);
+      } else if (e.key === '/') {
+        e.preventDefault();
+        setKeysOpen((o) => !o);
+      } else if (e.key === '\\') {
+        e.preventDefault();
+        toggleSidebar();
       } else if (k === 'w') {
         e.preventDefault();
         if (active) void closeTab(active);
@@ -627,14 +716,42 @@ export default function App() {
     return () => window.clearTimeout(t);
   }, [notice]);
 
+  // Word count and when the open note was last written, for the status bar.
+  const [words, setWords] = useState<number | null>(null);
+  const [modified, setModified] = useState<number | null>(null);
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    setWords(null);
+    setModified(null);
+  }, [active]);
+  useEffect(() => {
+    if (!active || save.state !== 'saved') return;
+    let live = true;
+    vault.modified(active).then(
+      (t) => live && setModified(t),
+      () => live && setModified(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [active, save.state]);
+  // "Edited 3 min ago" counts on while the window stays open.
+  useEffect(() => {
+    const t = window.setInterval(() => setTick((n) => n + 1), 30_000);
+    return () => window.clearInterval(t);
+  }, []);
+
   const registerEditor = useCallback((h: EditorHandle | null) => {
     editorRef.current = h;
   }, []);
   const onSaveState = useCallback((state: SaveState, message?: string) => setSave({ state, message }), []);
 
   return (
-    <div className="shell">
-      <TitleBar>
+    <div
+      className={`shell${side.hidden ? ' side-hidden' : ''}`}
+      style={{ '--side-w': `${side.width}px` } as React.CSSProperties}
+    >
+      <TitleBar sidebarHidden={side.hidden} onToggleSidebar={toggleSidebar}>
         <Tabs tabs={tabs} active={active} changed={marks} onSelect={(p) => void show(p)} onClose={(p) => void closeTab(p)} onNew={() => void newNote()} />
       </TitleBar>
       <div className="app">
@@ -668,7 +785,20 @@ export default function App() {
           justCreated={justCreated}
           changed={marks}
           onOpenFolderIn={(id) => vault.openFolderIn(id).catch(fail)}
+          onShowWelcome={() => setWelcome(true)}
+          onShowShortcuts={() => setKeysOpen(true)}
         />
+        {!side.hidden && (
+          <div
+            className="side-resize"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize sidebar"
+            title="Drag to resize. Double-click to reset."
+            onPointerDown={startResize}
+            onDoubleClick={() => setSide((s) => ({ ...s, width: SIDE_DEFAULT }))}
+          />
+        )}
         <main className="main">
           {active ? (
             <NoteEditor
@@ -681,25 +811,39 @@ export default function App() {
               notes={notes}
               focus={focus}
               onRename={(title) => void rename(active, title)}
+              onWords={setWords}
             />
           ) : (
-            <div className="empty">
-              <p>No note open.</p>
-              <button onClick={() => void newNote()}>Create a note</button>
-              <p className="hint">Ctrl+N new note · Ctrl+P find a note · Ctrl+V a screenshot to keep it in a new note</p>
-            </div>
+            <EmptyState
+              recent={recentNotes}
+              onNew={() => void newNote()}
+              onSearch={() => setSearching(true)}
+              onOpen={(p) => void show(p)}
+            />
           )}
           <footer className="status">
             <span className="root" title={root}>
               {isPreview ? 'Browser preview, nothing is saved' : root}
             </span>
             {notice && <span className="notice">{notice}</span>}
+            {active && words !== null && (
+              <span className="stat">
+                {words.toLocaleString()} {words === 1 ? 'word' : 'words'}
+              </span>
+            )}
+            {active && modified !== null && (
+              <span className="stat" title={new Date(modified).toLocaleString()}>
+                Edited {ago(modified)}
+              </span>
+            )}
             <span className={`save ${save.state}`} title={save.message}>
               {save.state === 'saved' ? 'Saved' : save.state === 'saving' ? 'Saving…' : 'Not saved'}
             </span>
           </footer>
         </main>
       </div>
+      {keysOpen && <Shortcuts onClose={closeKeys} />}
+      {welcome && <Welcome onClose={() => setWelcome(false)} />}
       {searching && <QuickSearch onOpen={(p) => void show(p)} onClose={() => setSearching(false)} />}
     </div>
   );

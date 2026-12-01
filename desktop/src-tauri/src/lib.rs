@@ -31,6 +31,11 @@ fn read_note(v: State<Vault>, path: String) -> Result<String> {
 }
 
 #[tauri::command(async)]
+fn note_modified(v: State<Vault>, path: String) -> Result<u64> {
+    v.note_modified(&path)
+}
+
+#[tauri::command(async)]
 fn write_note(v: State<Vault>, path: String, content: String, expected: Option<String>) -> Result<Saved> {
     v.write_note(&path, &content, expected.as_deref())
 }
@@ -301,6 +306,7 @@ pub fn run() {
             vault_info,
             list_tree,
             read_note,
+            note_modified,
             write_note,
             trash_copy,
             create_note,

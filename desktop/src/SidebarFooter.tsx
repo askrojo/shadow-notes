@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { Trash2, RotateCcw, X, Sun, Moon, FileText, Folder, FolderOpen, SquareTerminal, Bot, Code, Settings, Globe } from 'lucide-react';
+import { Trash2, RotateCcw, X, Sun, Moon, FileText, Folder, FolderOpen, SquareTerminal, Bot, Code, Settings, Globe, Sparkles, Keyboard } from 'lucide-react';
 import { vault, parentOf, titleOf, type Launcher, type Trashed } from './vault';
 import { currentTheme, applyTheme, type Theme } from './theme';
 import { linkPreviewsOn, setLinkPreviews } from './media';
 import { BrowserExtension } from './BrowserExtension';
+import { ago } from './time';
 
 type Props = {
   trash: Trashed[];
@@ -15,6 +16,8 @@ type Props = {
   onDeleteForever: (id: string) => void;
   onEmpty: () => void;
   onOpenFolderIn: (id: string) => void;
+  onShowWelcome: () => void;
+  onShowShortcuts: () => void;
 };
 
 /** Bottom of the sidebar: the trash (drop things on it to delete them), the theme switch and settings. */
@@ -22,6 +25,23 @@ export function SidebarFooter(p: Props) {
   // Permanent deletes need a second click on the same button.
   const [armed, setArmed] = useState<string | null>(null);
   const [theme, setTheme] = useState<Theme>(currentTheme);
+  const foot = useRef<HTMLDivElement>(null);
+
+  // The open trash closes on a click anywhere else, or Esc. Dropping a note on
+  // the Trash button still works while it is closed.
+  const { open, onToggle } = p;
+  useEffect(() => {
+    if (!open) return;
+    const onEvent = (ev: Event) => {
+      if (ev instanceof KeyboardEvent ? ev.key === 'Escape' : !foot.current?.contains(ev.target as Node)) onToggle();
+    };
+    window.addEventListener('mousedown', onEvent);
+    window.addEventListener('keydown', onEvent);
+    return () => {
+      window.removeEventListener('mousedown', onEvent);
+      window.removeEventListener('keydown', onEvent);
+    };
+  }, [open, onToggle]);
 
   const flip = () => {
     const next = theme === 'dark' ? 'light' : 'dark';
@@ -30,44 +50,51 @@ export function SidebarFooter(p: Props) {
   };
 
   return (
-    <div className="sidebar-foot">
-      {p.open && (
-        <div className="trash-panel">
-          {p.trash.length === 0 ? (
-            <p className="trash-empty">Trash is empty. Drag a note here to delete it.</p>
-          ) : (
-            <>
-              <ul>
-                {p.trash.map((t) => (
-                  <li key={t.id} title={`Was in: ${parentOf(t.original) || 'top level'}`}>
-                    {t.kind === 'folder' ? <Folder className="icon" /> : <FileText className="icon" />}
-                    <span className="trash-name">{titleOf(t.original)}</span>
-                    <button className="icon-btn small" title="Restore" aria-label={`Restore ${titleOf(t.original)}`} onClick={() => p.onRestore(t.id)}>
-                      <RotateCcw />
-                    </button>
-                    <button
-                      className={`icon-btn small${armed === t.id ? ' armed' : ''}`}
-                      title={armed === t.id ? 'Click again to delete for good' : 'Delete for good'}
-                      aria-label={`Delete ${titleOf(t.original)} for good`}
-                      onMouseLeave={() => setArmed((a) => (a === t.id ? null : a))}
-                      onClick={() => (armed === t.id ? (setArmed(null), p.onDeleteForever(t.id)) : setArmed(t.id))}
+    <div className="sidebar-foot" ref={foot}>
+      {/* Always drawn, so it can fold open and shut smoothly; inert while shut. */}
+      <div className={`collapse${p.open ? ' open' : ''}`} inert={!p.open}>
+        <div>
+          <div className="trash-panel">
+            {p.trash.length === 0 ? (
+              <p className="trash-empty">Trash is empty. Drag a note here to delete it.</p>
+            ) : (
+              <>
+                <ul>
+                  {p.trash.map((t) => (
+                    <li
+                      key={t.id}
+                      title={`Was in: ${parentOf(t.original) || 'top level'}\nDeleted ${new Date(t.deletedAt).toLocaleString()}`}
                     >
-                      <X />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-              <button
-                className={`empty-trash${armed === '*' ? ' armed' : ''}`}
-                onMouseLeave={() => setArmed((a) => (a === '*' ? null : a))}
-                onClick={() => (armed === '*' ? (setArmed(null), p.onEmpty()) : setArmed('*'))}
-              >
-                {armed === '*' ? 'Click again to empty for good' : 'Empty trash'}
-              </button>
-            </>
-          )}
+                      {t.kind === 'folder' ? <Folder className="icon" /> : <FileText className="icon" />}
+                      <span className="trash-name">{titleOf(t.original)}</span>
+                      <span className="trash-when">{ago(t.deletedAt)}</span>
+                      <button className="icon-btn small" title="Restore" aria-label={`Restore ${titleOf(t.original)}`} onClick={() => p.onRestore(t.id)}>
+                        <RotateCcw />
+                      </button>
+                      <button
+                        className={`icon-btn small${armed === t.id ? ' armed' : ''}`}
+                        title={armed === t.id ? 'Click again to delete for good' : 'Delete for good'}
+                        aria-label={`Delete ${titleOf(t.original)} for good`}
+                        onMouseLeave={() => setArmed((a) => (a === t.id ? null : a))}
+                        onClick={() => (armed === t.id ? (setArmed(null), p.onDeleteForever(t.id)) : setArmed(t.id))}
+                      >
+                        <X />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                <button
+                  className={`empty-trash${armed === '*' ? ' armed' : ''}`}
+                  onMouseLeave={() => setArmed((a) => (a === '*' ? null : a))}
+                  onClick={() => (armed === '*' ? (setArmed(null), p.onEmpty()) : setArmed('*'))}
+                >
+                  {armed === '*' ? 'Click again to empty for good' : 'Empty trash'}
+                </button>
+              </>
+            )}
+          </div>
         </div>
-      )}
+      </div>
       <div className="foot-row">
         <button
           className={`trash-btn${p.open ? ' on' : ''}${p.dropActive ? ' drop' : ''}`}
@@ -87,7 +114,7 @@ export function SidebarFooter(p: Props) {
         >
           {theme === 'dark' ? <Sun /> : <Moon />}
         </button>
-        <SettingsMenu onOpenFolderIn={p.onOpenFolderIn} />
+        <SettingsMenu onOpenFolderIn={p.onOpenFolderIn} onShowWelcome={p.onShowWelcome} onShowShortcuts={p.onShowShortcuts} />
       </div>
     </div>
   );
@@ -118,7 +145,15 @@ function useDismiss(open: boolean, ref: React.RefObject<HTMLDivElement | null>, 
  * coding agent (Claude Code, Codex, Gemini CLI, Antigravity), and link previews.
  * There is no "send to agent": the agent works on the folder itself.
  */
-function SettingsMenu({ onOpenFolderIn }: { onOpenFolderIn: (id: string) => void }) {
+function SettingsMenu({
+  onOpenFolderIn,
+  onShowWelcome,
+  onShowShortcuts,
+}: {
+  onOpenFolderIn: (id: string) => void;
+  onShowWelcome: () => void;
+  onShowShortcuts: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const [launchers, setLaunchers] = useState<Launcher[] | null>(null);
   const [previews, setPreviews] = useState(linkPreviewsOn);
@@ -178,6 +213,27 @@ function SettingsMenu({ onOpenFolderIn }: { onOpenFolderIn: (id: string) => void
           >
             <Globe />
             Browser extension
+          </button>
+          <button
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              onShowWelcome();
+            }}
+          >
+            <Sparkles />
+            Welcome tour
+          </button>
+          <button
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              onShowShortcuts();
+            }}
+          >
+            <Keyboard />
+            Keyboard shortcuts
+            <kbd className="menu-kbd">Ctrl /</kbd>
           </button>
           <label className="switch-row">
             <span>

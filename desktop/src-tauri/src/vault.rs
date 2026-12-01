@@ -208,6 +208,13 @@ impl Vault {
         read_text(&self.resolve_note(rel)?)
     }
 
+    /// When a note was last written, in milliseconds since 1970.
+    pub fn note_modified(&self, rel: &str) -> Result<u64> {
+        let meta = fs::metadata(self.resolve_note(rel)?).map_err(|e| e.to_string())?;
+        let at = meta.modified().map_err(|e| e.to_string())?;
+        Ok(at.duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0))
+    }
+
     /// Saves a note. With `expected`, the note is only written if the file still
     /// holds exactly that text (what the app last read or wrote); if an agent
     /// changed it in the meantime nothing is written and its text comes back, so
