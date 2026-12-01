@@ -4,6 +4,7 @@ import { Tabs } from './Tabs';
 import { TitleBar } from './TitleBar';
 import { QuickSearch } from './QuickSearch';
 import { Welcome, welcomeSeen } from './Welcome';
+import { EmptyState } from './EmptyState';
 import { NoteEditor, type EditorHandle, type SaveState } from './NoteEditor';
 import { vault, parentOf, titleOf, isPreview, revealWindow, changedByApp, type Changes, type Entry, type Trashed } from './vault';
 import { linkTarget, resolveWikilink } from './wikilinks';
@@ -89,6 +90,24 @@ function saveFresh(s: Set<string>) {
     localStorage.setItem(FRESH_KEY, JSON.stringify([...s]));
   } catch {
     /* storage unavailable: clean-up just won't survive a restart */
+  }
+}
+
+// Notes opened lately, newest first, for the screen shown when no note is open.
+const RECENT_KEY = 'shadow.recent';
+function loadRecent(): string[] {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]');
+    return Array.isArray(v) ? v.filter((p): p is string => typeof p === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+function saveRecent(r: string[]) {
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(r));
+  } catch {
+    /* storage unavailable: the list just starts empty */
   }
 }
 
@@ -194,6 +213,20 @@ export default function App() {
       return next;
     });
   }, [tree]);
+  const [recent, setRecent] = useState(loadRecent);
+  useEffect(() => {
+    if (!active) return;
+    setRecent((r) => {
+      const next = [active, ...r.filter((p) => p !== active)].slice(0, 12);
+      saveRecent(next);
+      return next;
+    });
+  }, [active]);
+  const recentNotes = useMemo(() => {
+    const exist = new Set(notes);
+    return recent.filter((p) => exist.has(p) && !isAgentFile(p)).slice(0, 5);
+  }, [recent, notes]);
+
   // Opening a note clears its mark.
   useEffect(() => {
     if (active) setChanged((s) => (s.has(active) ? new Set([...s].filter((p) => p !== active)) : s));
@@ -747,11 +780,12 @@ export default function App() {
               onRename={(title) => void rename(active, title)}
             />
           ) : (
-            <div className="empty">
-              <p>No note open.</p>
-              <button onClick={() => void newNote()}>Create a note</button>
-              <p className="hint">Ctrl+N new note · Ctrl+P find a note · Ctrl+V a screenshot to keep it in a new note</p>
-            </div>
+            <EmptyState
+              recent={recentNotes}
+              onNew={() => void newNote()}
+              onSearch={() => setSearching(true)}
+              onOpen={(p) => void show(p)}
+            />
           )}
           <footer className="status">
             <span className="root" title={root}>
