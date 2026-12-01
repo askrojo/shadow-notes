@@ -1,8 +1,8 @@
 mod attachments;
 mod browsers;
 mod capture;
-mod launch;
 mod preview;
+mod update;
 mod vault;
 mod watch;
 
@@ -154,19 +154,20 @@ fn link_preview(p: State<preview::Previews>, url: String) -> Result<preview::Pre
     p.get(&url)
 }
 
-/// What can open the notes folder on this computer ("Open folder in…").
+/// Asks GitHub whether a newer shadow notes has been released.
 #[tauri::command(async)]
-fn list_launchers() -> Vec<launch::Launcher> {
-    launch::available()
+fn check_update(app: tauri::AppHandle) -> Result<update::Update> {
+    update::check(&app.package_info().version.to_string())
 }
 
-/// Opens the notes folder in File Explorer, a terminal, or a coding agent. `id` is
-/// one of the names from `list_launchers`; nothing else is accepted.
+/// Downloads the newer version's installer, starts it and closes the app; the
+/// installer upgrades it in place and opens it again.
 #[tauri::command(async)]
-fn open_folder_in(app: tauri::AppHandle, v: State<Vault>, id: String) -> Result<()> {
-    launch::launch(&id, v.root(), |dir| {
-        app.opener().open_path(dir.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
-    })
+fn install_update(app: tauri::AppHandle, url: String) -> Result<()> {
+    let installer = update::download(&url)?;
+    update::run(&installer)?;
+    app.exit(0);
+    Ok(())
 }
 
 /// Whether the browser extension can save into the notes folder, and where the copy
@@ -320,8 +321,8 @@ pub fn run() {
             empty_trash,
             delete_entry,
             discard_entry,
-            list_launchers,
-            open_folder_in,
+            check_update,
+            install_update,
             save_attachment,
             find_attachment,
             open_attachment,

@@ -61,8 +61,8 @@ const steps: Step[] = [
     title: 'Let your agent tidy up',
     text: (
       <>
-        Open the folder in Claude Code, Codex or Gemini from Settings and ask it to sort your notes. Notes it changed get a
-        blue dot.
+        Point Claude Code, Codex, Gemini or Antigravity at your <b>Shadow</b> folder and ask it to sort your notes. Notes it
+        changed get a blue dot.
       </>
     ),
     scene: <AgentScene />,

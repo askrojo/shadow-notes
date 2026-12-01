@@ -7,8 +7,9 @@ import { Welcome, welcomeSeen } from './Welcome';
 import { EmptyState } from './EmptyState';
 import { ago } from './time';
 import { Shortcuts } from './Shortcuts';
+import { Updates } from './Updates';
 import { NoteEditor, type EditorHandle, type SaveState } from './NoteEditor';
-import { vault, parentOf, titleOf, isPreview, revealWindow, changedByApp, type Changes, type Entry, type Trashed } from './vault';
+import { type Update, vault, parentOf, titleOf, isPreview, revealWindow, changedByApp, type Changes, type Entry, type Trashed } from './vault';
 import { linkTarget, resolveWikilink } from './wikilinks';
 import { syncTitleBar } from './theme';
 import { saveFiles, filesOf, markdownFor, cardFor, screenshotName, type CardContent } from './media';
@@ -169,6 +170,15 @@ export default function App() {
   const [welcome, setWelcome] = useState(() => !welcomeSeen());
   const [keysOpen, setKeysOpen] = useState(false);
   const closeKeys = useCallback(() => setKeysOpen(false), []);
+  // A newer version found quietly a few seconds after start-up, and the updates dialog.
+  const [update, setUpdate] = useState<Update | null>(null);
+  const [updatesOpen, setUpdatesOpen] = useState(false);
+  const closeUpdates = useCallback(() => setUpdatesOpen(false), []);
+  useEffect(() => {
+    if (isPreview) return;
+    const t = window.setTimeout(() => void vault.checkUpdate().then(setUpdate, () => undefined), 5000);
+    return () => window.clearTimeout(t);
+  }, []);
   const editorRef = useRef<EditorHandle | null>(null);
   const [focus, setFocus] = useState<'title' | 'body'>('body');
   // Bumped whenever a different note is shown, so the editor remounts then and only then.
@@ -784,9 +794,10 @@ export default function App() {
           onEmptyTrash={() => void emptyTrash()}
           justCreated={justCreated}
           changed={marks}
-          onOpenFolderIn={(id) => vault.openFolderIn(id).catch(fail)}
           onShowWelcome={() => setWelcome(true)}
           onShowShortcuts={() => setKeysOpen(true)}
+          onCheckUpdates={() => setUpdatesOpen(true)}
+          updateReady={update?.available ? update.latest : null}
         />
         {!side.hidden && (
           <div
@@ -843,6 +854,9 @@ export default function App() {
         </main>
       </div>
       {keysOpen && <Shortcuts onClose={closeKeys} />}
+      {updatesOpen && (
+        <Updates known={update} onClose={closeUpdates} onBeforeInstall={() => editorRef.current?.close() ?? Promise.resolve()} />
+      )}
       {welcome && <Welcome onClose={() => setWelcome(false)} />}
       {searching && <QuickSearch onOpen={(p) => void show(p)} onClose={() => setSearching(false)} />}
     </div>

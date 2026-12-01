@@ -55,7 +55,8 @@ export type BrowserExtension = {
 };
 
 /** Something that can open the notes folder: the file manager, a terminal, or an installed agent. */
-export type Launcher = { id: string; label: string; kind: 'files' | 'terminal' | 'agent' | 'editor' };
+/** What "Check for updates" found on GitHub. */
+export type Update = { current: string; latest: string; available: boolean; url: string | null; size: number };
 
 export interface Vault {
   info(): Promise<string>;
@@ -87,10 +88,10 @@ export interface Vault {
   emptyTrash(): Promise<void>;
   /** Removes a note with nothing written in it, or an empty folder. False if it was kept. */
   discard(path: string): Promise<boolean>;
-  /** What can open the notes folder on this computer ("Open folder in…"). */
-  launchers(): Promise<Launcher[]>;
-  /** Opens the notes folder with one of `launchers()`. */
-  openFolderIn(id: string): Promise<void>;
+  /** Asks GitHub whether a newer version has been released. */
+  checkUpdate(): Promise<Update>;
+  /** Downloads and starts the installer from `url`; the app closes and reopens upgraded. */
+  installUpdate(url: string): Promise<void>;
   /** Copies a file into Attachments/<year>-<month>/ and returns its path in the notes folder. */
   saveAttachment(name: string, bytes: Uint8Array): Promise<string>;
   /** Saves a picture on the system clipboard as `name`; null when there is none. */
@@ -138,8 +139,8 @@ const tauriVault: Vault = {
   deleteForever: (id) => invoke('delete_forever', { id }),
   emptyTrash: () => invoke('empty_trash'),
   discard: (path) => invoke('discard_entry', { path }),
-  launchers: () => invoke('list_launchers'),
-  openFolderIn: (id) => invoke('open_folder_in', { id }),
+  checkUpdate: () => invoke('check_update'),
+  installUpdate: (url) => invoke('install_update', { url }),
   saveAttachment: (name, bytes) => invoke('save_attachment', bytes, { headers: { 'x-file-name': encodeURIComponent(name) } }),
   pasteImage: (name) => invoke('paste_image', { name }),
   findAttachment: (note, target) => invoke('find_attachment', { note, target }),
@@ -335,13 +336,12 @@ export function memoryVault(seed: Record<string, string> = {}): Vault & { agent:
       }
       return false;
     },
-    launchers: async () => [
-      { id: 'files', label: 'File Explorer', kind: 'files' },
-      { id: 'terminal', label: 'Terminal', kind: 'terminal' },
-      { id: 'claude', label: 'Claude Code', kind: 'agent' },
-    ],
-    openFolderIn: async () => {
-      throw new Error('The browser preview has no folder to open.');
+    checkUpdate: async () => {
+      await new Promise((r) => setTimeout(r, 600));
+      return { current: '1.1.0', latest: '1.1.0', available: false, url: null, size: 0 };
+    },
+    installUpdate: async () => {
+      throw new Error('The browser preview cannot install updates.');
     },
     saveAttachment: async (name, bytes) => {
       const now = new Date();
