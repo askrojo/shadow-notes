@@ -3,6 +3,7 @@ import { Sidebar } from './Sidebar';
 import { Tabs } from './Tabs';
 import { TitleBar } from './TitleBar';
 import { QuickSearch } from './QuickSearch';
+import { Welcome, welcomeSeen } from './Welcome';
 import { NoteEditor, type EditorHandle, type SaveState } from './NoteEditor';
 import { vault, parentOf, titleOf, isPreview, revealWindow, changedByApp, type Changes, type Entry, type Trashed } from './vault';
 import { linkTarget, resolveWikilink } from './wikilinks';
@@ -100,6 +101,7 @@ export default function App() {
   const [save, setSave] = useState<{ state: SaveState; message?: string }>({ state: 'saved' });
   const [notice, setNotice] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
+  const [welcome, setWelcome] = useState(() => !welcomeSeen());
   const editorRef = useRef<EditorHandle | null>(null);
   const [focus, setFocus] = useState<'title' | 'body'>('body');
   // Bumped whenever a different note is shown, so the editor remounts then and only then.
@@ -668,6 +670,7 @@ export default function App() {
           justCreated={justCreated}
           changed={marks}
           onOpenFolderIn={(id) => vault.openFolderIn(id).catch(fail)}
+          onShowWelcome={() => setWelcome(true)}
         />
         <main className="main">
           {active ? (
@@ -700,6 +703,7 @@ export default function App() {
           </footer>
         </main>
       </div>
+      {welcome && <Welcome onClose={() => setWelcome(false)} />}
       {searching && <QuickSearch onOpen={(p) => void show(p)} onClose={() => setSearching(false)} />}
     </div>
   );

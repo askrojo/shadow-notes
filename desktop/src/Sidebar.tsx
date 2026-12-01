@@ -41,6 +41,8 @@ type Props = {
   changed: Set<string>;
   /** Opens the notes folder in File Explorer, a terminal or an agent. */
   onOpenFolderIn: (id: string) => void;
+  /** Shows the welcome tour again. */
+  onShowWelcome: () => void;
 };
 
 const DRAG_TYPE = 'application/x-shadow-path';
@@ -416,6 +418,7 @@ export function Sidebar(p: Props) {
         onDeleteForever={p.onDeleteForever}
         onEmpty={p.onEmptyTrash}
         onOpenFolderIn={p.onOpenFolderIn}
+        onShowWelcome={p.onShowWelcome}
       />
       {menu && (
         <RowMenu
