@@ -364,6 +364,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 .trash-panel li { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 2px 0 8px; border-radius: var(--r-sm); }
 .trash-panel li:hover { background: var(--hover); }
 .trash-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.trash-when { flex: none; font-size: 11.5px; color: var(--muted); opacity: 0.8; white-space: nowrap; }
 .trash-empty { margin: 6px; color: var(--muted); font-size: 12.5px; }
 .icon-btn.small { width: 24px; height: 24px; }
 .icon-btn.small svg { width: 14px; height: 14px; }

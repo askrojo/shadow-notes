@@ -4,6 +4,7 @@ import { vault, parentOf, titleOf, type Launcher, type Trashed } from './vault';
 import { currentTheme, applyTheme, type Theme } from './theme';
 import { linkPreviewsOn, setLinkPreviews } from './media';
 import { BrowserExtension } from './BrowserExtension';
+import { ago } from './time';
 
 type Props = {
   trash: Trashed[];
@@ -58,9 +59,13 @@ export function SidebarFooter(p: Props) {
             <>
               <ul>
                 {p.trash.map((t) => (
-                  <li key={t.id} title={`Was in: ${parentOf(t.original) || 'top level'}`}>
+                  <li
+                    key={t.id}
+                    title={`Was in: ${parentOf(t.original) || 'top level'}\nDeleted ${new Date(t.deletedAt).toLocaleString()}`}
+                  >
                     {t.kind === 'folder' ? <Folder className="icon" /> : <FileText className="icon" />}
                     <span className="trash-name">{titleOf(t.original)}</span>
+                    <span className="trash-when">{ago(t.deletedAt)}</span>
                     <button className="icon-btn small" title="Restore" aria-label={`Restore ${titleOf(t.original)}`} onClick={() => p.onRestore(t.id)}>
                       <RotateCcw />
                     </button>
