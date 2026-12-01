@@ -172,9 +172,27 @@ button:hover { background: var(--hover); }
 .new-btn svg { width: 15px; height: 15px; flex: none; }
 .new-btn.primary { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
 .new-btn.primary:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
-.agent-files { flex: none; padding: 10px 0 6px; border-top: 1px solid var(--line); }
+.agent-files { flex: none; padding: 6px 0; border-top: 1px solid var(--line); }
 .section-label { padding: 2px 18px 6px; font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.section-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: calc(100% - 16px);
+  height: 30px;
+  margin: 0 8px;
+  padding: 0 10px 0 6px;
+  border: none;
+  border-radius: var(--r-sm);
+  text-align: left;
+}
+.section-toggle:hover { color: var(--text); }
+.section-toggle .chev, .section-toggle .chev svg { width: 13px; height: 13px; }
 .tree-plain { list-style: none; margin: 0; padding: 0; }
+/* Folds open and shut smoothly: the grid row grows from nothing to the content's height. */
+.collapse { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.16s ease; }
+.collapse > * { min-height: 0; overflow: hidden; }
+.collapse.open { grid-template-rows: 1fr; }
 .agent-files .row { height: 30px; }
 .agent-files .name { color: var(--muted); font-size: 13px; }
 .icon-btn, .row-action, .tab-close, .tab-new {

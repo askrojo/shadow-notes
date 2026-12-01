@@ -379,6 +379,8 @@ const preview = inTauri
       'Welcome.md':
         '# Welcome to shadow notes\n\nThis is a preview running in the browser. Nothing here is saved.\n\n- [x] Notes are plain `.md` files\n- [ ] Highlights land in **Inbox**\n\nOpen your coding agent in your notes folder and ask it to tidy things up.\n',
       'Ideas/Pricing.md': '## Pricing notes\n\n1. Keep it free\n2. Open source\n',
+      'AGENTS.md': '# Notes for agents\n\nThese are plain markdown notes. Tidy Inbox into folders.\n',
+      'CLAUDE.md': '@AGENTS.md\n',
     });
 
 // Paths the app itself changed in the last few seconds. The folder watch reports
