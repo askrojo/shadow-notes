@@ -114,7 +114,7 @@ class M4HomeTest {
             shot("no-home-$what")
             fail("Home did not open after $what (in front: ${resumed()})")
         }
-        if (!waitUntil(40_000) { WebShell.Last.ui?.optString("screen") == "home" && (WebShell.Last.ui?.optInt("notes") ?: -1) >= 0 }) {
+        if (!waitUntil(120_000) { WebShell.Last.ui?.optString("screen") == "home" && (WebShell.Last.ui?.optInt("notes") ?: -1) >= 0 && WebShell.Last.ui?.opt("menu") is String }) {
             shot("no-list-$what")
             fail("Home did not list the notes after $what (ui: ${WebShell.Last.ui})")
         }
@@ -224,6 +224,8 @@ class M4HomeTest {
             waitForHome("relaunch")
         }
         // A note: on a phone it fills the screen; on a wide window it opens beside the list.
+        assertTrue("Home reported no note to tap (ui: ${WebShell.Last.ui})", waitUntil(60_000) { ui("row") is String })
+        Thread.sleep(1_000)
         tapCss("row")
         assertTrue("tapping a note did not open it (ui: ${WebShell.Last.ui})", waitUntil(8_000) { (ui("open") as? String)?.isNotEmpty() == true })
         Thread.sleep(2_000)

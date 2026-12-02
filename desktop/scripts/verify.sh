@@ -348,6 +348,8 @@ m4() {
       sleep 0.5
     done
     adb logcat -d -s shadow-home:I | grep "first row after" | head -n 1 | tee -a "$out/cold-start.log"
+    # Where the time went: the activity, the Rust start-up, the page's steps.
+    adb logcat -d | grep -E "shadow-home|shadow notes:|Displayed $pkg" | grep -v ": ui " | sed 's/^/    /' | head -n 30 | tee -a "$out/cold-start.log"
     [ "$n" = 1 ] && adb exec-out screencap -p > "$out/$label-7-cold-start.png"
     times+=("${ms:-none}")
   done

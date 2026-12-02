@@ -65,6 +65,7 @@ impl StoreFolder {
     /// Opens the folder: finishes or undoes interrupted saves and empties old trash
     /// first (plan C1: recovery runs before any listing), then loads the Home index.
     pub fn open(s: Arc<dyn Storage>, label: String, index_file: Option<PathBuf>, notify: Notify) -> Result<StoreFolder> {
+        let t = std::time::Instant::now();
         let recovered = write::recover(s.as_ref()).map_err(err)?;
         if !recovered.is_empty() {
             eprintln!("shadow notes: finished {} interrupted save(s): {recovered:?}", recovered.len());
@@ -72,6 +73,7 @@ impl StoreFolder {
         if let Err(e) = trash::purge(s.as_ref(), Stamp::now().ms) {
             eprintln!("shadow notes: could not empty old trash: {e}");
         }
+        eprintln!("shadow notes: recovery and trash purge took {} ms", t.elapsed().as_millis());
         let index = index_file
             .as_ref()
             .and_then(|f| std::fs::read(f).ok())
@@ -364,8 +366,17 @@ impl Folder for StoreFolder {
     }
 
     fn home(&self) -> Result<Home> {
+        let t = std::time::Instant::now();
         let listing = self.inner.index.lock().unwrap_or_else(|e| e.into_inner()).scan(self.s()).map_err(err)?;
-        self.fill_later(Index::stale(&listing));
+        let stale = Index::stale(&listing);
+        eprintln!(
+            "shadow notes: Home listed {} notes in {} folders in {} ms ({} without a preview yet)",
+            listing.notes.len(),
+            listing.folders.len(),
+            t.elapsed().as_millis(),
+            stale.len()
+        );
+        self.fill_later(stale);
         Ok(Home { notes: listing.notes, folders: listing.folders })
     }
 }

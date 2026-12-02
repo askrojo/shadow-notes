@@ -10,7 +10,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Folder, FolderPlus, Inbox, Menu, NotebookText, Plus, RefreshCw, RotateCcw, Settings, Trash2 } from 'lucide-react';
 import { vault, type HomeData, type HomeRow, type Trashed } from '../vault';
-import { onBack, onShare, saveShare, reportFirstRow, reportUi, haptic } from '../android';
+import { onBack, onShare, saveShare, reportFirstRow, reportUi, haptic, mark } from '../android';
 import { sync, syncSummary, type SyncStatus } from '../sync';
 import type { EditorHandle, SaveState } from '../NoteEditor';
 import { ago } from '../time';
@@ -93,6 +93,7 @@ export default function PhoneApp() {
 
   // ---- The listing (plan W1: rescan on start, resume, after changes; incremental on the Rust side) ----
   const loading = useRef(false);
+  const marked = useRef(false);
   const again = useRef(false);
   const refresh = useCallback(async () => {
     if (loading.current) {
@@ -103,7 +104,10 @@ export default function PhoneApp() {
     try {
       do {
         again.current = false;
+        if (!marked.current) mark('home asked');
         const d = await vault.home();
+        if (!marked.current) mark(`home answered (${d.notes.length} notes)`);
+        marked.current = true;
         setData(d);
         setError(null);
       } while (again.current);
@@ -115,6 +119,7 @@ export default function PhoneApp() {
   }, []);
 
   useEffect(() => {
+    mark('app mounted');
     void refresh();
     const onVisible = () => document.visibilityState === 'visible' && void refresh();
     document.addEventListener('visibilitychange', onVisible);

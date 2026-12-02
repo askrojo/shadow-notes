@@ -45,6 +45,7 @@ class WebShell(private val activity: ComponentActivity) {
 
     /** Call in onCreate, right after super.onCreate(). */
     fun onCreate() {
+        Log.i(HOME_TAG, "mark activity at ${SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()} ms")
         activity.enableEdgeToEdge()
         applyBars()
     }
@@ -52,6 +53,7 @@ class WebShell(private val activity: ComponentActivity) {
     /** Call once the WebView exists. */
     fun attach(view: WebView, back: () -> Unit) {
         web = view
+        Log.i(HOME_TAG, "mark webview at ${SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()} ms")
         applyWebDark()
         ViewCompat.setOnApplyWindowInsetsListener(view) { _, all ->
             val density = activity.resources.displayMetrics.density
@@ -130,6 +132,8 @@ class WebShell(private val activity: ComponentActivity) {
                 Last.firstRowMs = ms
                 Log.i(HOME_TAG, "first row after $ms ms (cold start, ${msg.optInt("notes")} notes)")
             }
+            // Start-up steps of the page, timed from the process start (cold-start logs).
+            "mark" -> Log.i(HOME_TAG, "mark ${msg.optString("name")} at ${SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()} ms")
             // What the screen shows (drawer open, which screen), for the device tests.
             "ui" -> {
                 Last.ui = msg

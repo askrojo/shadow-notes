@@ -113,3 +113,8 @@ export function reportFirstRow(notes: number): void {
 export function reportUi(state: Record<string, string | number | boolean | null>): void {
   post({ type: 'ui', ...state });
 }
+
+/** A start-up step, logged by the phone with the time since its process started. */
+export function mark(name: string): void {
+  post({ type: 'mark', name });
+}

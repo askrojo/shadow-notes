@@ -474,6 +474,8 @@ pub fn run() {
                 .build(),
         )
         .setup(|app| {
+            let started = std::time::Instant::now();
+            let step = |what: &str| eprintln!("shadow notes: start-up: {what} after {} ms", started.elapsed().as_millis());
             let root = default_vault_root();
             let vault = Arc::new(settle("open the notes folder", || Vault::open(root.clone()))?);
             // Wi-Fi sync. What it remembers lives in the app's own data folder.
@@ -503,6 +505,7 @@ pub fn run() {
             };
             #[cfg(not(target_os = "android"))]
             let notes: Arc<dyn folder::Folder> = vault.clone();
+            step("notes folder open");
             app.manage(notes);
             let handle = app.handle().clone();
             let engine = sync::Engine::new(
@@ -542,6 +545,7 @@ pub fn run() {
             for hidden in [vault::TRASH, ".git"] {
                 let _ = scope.forbid_directory(vault.root().join(hidden), true);
             }
+            step("sync and watch started");
             app.manage(preview::Previews::new(app.path().app_cache_dir().ok().map(|d| d.join("link-previews.json"))));
             app.manage(vault);
             // Keeps saving from the browser pointed at this copy of the app.

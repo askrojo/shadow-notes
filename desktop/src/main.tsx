@@ -1,10 +1,11 @@
 import { StrictMode, lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
-import { startShell } from './android';
+import { startShell, mark } from './android';
 import { isMobile } from './platform';
 import './styles.css';
 
 startShell();
+mark('script');
 
 // The phone and tablet app (Home, drawer, two panes) or the desktop app; each
 // loads only its own code, so a phone's cold start doesn't wait for the desktop's.
