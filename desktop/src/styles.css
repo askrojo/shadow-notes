@@ -1421,6 +1421,8 @@ html.android #root {
   bottom: max(var(--inset-bottom, 0px), var(--inset-ime, 0px));
   left: var(--inset-left, 0px);
   height: auto;
+  /* Dialogs and sheets (position: fixed) stay inside the insets too. */
+  contain: layout;
 }
 html.android .mobile .foot-row { padding-bottom: 12px; }
 .mobile .foot-row .icon-btn { width: 44px; height: 44px; }
