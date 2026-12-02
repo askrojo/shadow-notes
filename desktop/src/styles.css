@@ -1440,8 +1440,9 @@ audio.media-player { width: 420px; background: none; }
 .mobile .empty { padding: 24px 18px; }
 .mobile .empty-action { min-height: 48px; }
 .mobile .empty-action kbd { display: none; }
-/* zoom (not transform) so the smaller drawing also takes less room and stays centred. */
-.mobile .welcome-stage > .sc { zoom: 0.72; }
+/* Smaller, and pinned to the middle: a drawing wider than the card must not slide to one side. */
+.mobile .welcome-stage { position: relative; }
+.mobile .welcome-stage > .sc { position: absolute; left: 50%; top: 50%; width: max-content; transform: translate(-50%, -50%) scale(0.72); }
 .mobile .welcome-body { padding: 18px 22px 4px; }
 .mobile .search-btn kbd { display: none; }
 .mobile .sync-qr { width: 180px; height: 180px; }
