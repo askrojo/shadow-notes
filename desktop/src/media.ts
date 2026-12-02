@@ -54,24 +54,7 @@ export function youtubeId(href: string): string | null {
   return null;
 }
 
-// Link cards fetch the page they point to (from the app, never from the window).
-// People can turn that off; the link then shows as a plain link.
-const PREVIEWS_KEY = 'shadow.linkPreviews';
-export function linkPreviewsOn(): boolean {
-  try {
-    return localStorage.getItem(PREVIEWS_KEY) !== 'off';
-  } catch {
-    return true;
-  }
-}
-export function setLinkPreviews(on: boolean) {
-  try {
-    localStorage.setItem(PREVIEWS_KEY, on ? 'on' : 'off');
-  } catch {
-    /* storage unavailable: stays on */
-  }
-  window.dispatchEvent(new Event('shadow-link-previews'));
-}
+// Link cards fetch the page they point to from the app, never from the window.
 
 const ready = new WeakSet<MarkdownIt>();
 
@@ -578,11 +561,6 @@ export const LinkCard = Node.create({
       const yt = youtubeId(href);
       let playing = false;
 
-      const plain = () => {
-        dom.className = 'link-card plain';
-        dom.title = `${href}\nClick to open in your browser`;
-        dom.replaceChildren(el('span', 'link-plain', href));
-      };
       const bar = () =>
         actionBar(
           iconButton('external', yt ? 'Watch on YouTube' : 'Open in your browser', () => void openLink(href)),
@@ -615,7 +593,6 @@ export const LinkCard = Node.create({
       };
 
       const draw = () => {
-        if (!linkPreviewsOn()) return plain();
         dom.className = `link-card${yt ? ' video' : ''}`;
         dom.title = yt ? `${href}\nClick to play here` : `${href}\nClick to open in your browser`;
         const pic = el('div', 'card-pic');
@@ -644,12 +621,10 @@ export const LinkCard = Node.create({
         );
       };
       draw();
-      const onToggle = () => !playing && draw();
-      window.addEventListener('shadow-link-previews', onToggle);
       dom.addEventListener('click', (e) => {
         if (playing || ownEvent(e)) return;
         e.preventDefault();
-        if (yt && linkPreviewsOn()) play();
+        if (yt) play();
         else void openLink(href);
       });
       dom.addEventListener('mousedown', (e) => {
@@ -659,7 +634,6 @@ export const LinkCard = Node.create({
         dom,
         ignoreMutation: () => true,
         stopEvent: (e) => ownEvent(e) || e.type === 'click' || e.type === 'mousedown',
-        destroy: () => window.removeEventListener('shadow-link-previews', onToggle),
       };
     };
   },

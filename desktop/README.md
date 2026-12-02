@@ -5,16 +5,14 @@ folder, so your coding agent (Claude Code, Codex, Gemini CLI, Antigravity,
 Ollama tools) can read and organise your notes directly. No account, no cloud,
 no built-in AI.
 
-So far: the app shell, folder storage, rich editor (week 1); tabs, search, drag to move, trash, themes and highlights (week 2); and live updates when an agent edits a note, plus `[[links]]` between notes and an "Open folder in…" button for your agent (week 4). The browser extension saves highlights, pictures, GIFs and videos from web pages into Inbox.
+So far: the app shell, folder storage, rich editor (week 1); tabs, search, drag to move, trash, themes and highlights (week 2); and live updates when an agent edits a note, plus `[[links]]` between notes (week 4). The browser extension saves highlights, pictures, GIFs and videos from web pages into Inbox.
 
 ## Working alongside an agent
 
-Open the notes folder in your agent with the terminal button at the bottom of the
-sidebar (**Open folder in…**). It lists File Explorer, a terminal, and each agent it
-finds installed: Claude Code (`claude`), Codex (`codex`), Gemini CLI (`gemini`) and
-Antigravity. An agent opens in a new terminal window already in the folder, where it
-reads `AGENTS.md` (Claude Code reads it through `CLAUDE.md`). Then ask it things like
-"tidy my Inbox into folders".
+Point your agent at the notes folder (`Documents\Shadow`): start Claude Code
+(`claude`), Codex (`codex`), Gemini CLI (`gemini`) or Antigravity in that folder, or
+add it to the agent's workspace. It reads `AGENTS.md` there (Claude Code reads it
+through `CLAUDE.md`). Then ask it things like "tidy my Inbox into folders".
 
 The app watches the notes folder. When an agent (or any other program) changes it:
 
@@ -109,7 +107,7 @@ Every push to a pull request also builds a Windows installer in GitHub Actions
 - `src-tauri/src/watch.rs`: watches the folder and tells the page what changed.
 - `src-tauri/src/attachments.rs`: saving pasted files into `Attachments/`, finding the file a link points to, fixing links when notes move, and taking files along to the Trash.
 - `src-tauri/src/preview.rs`: link cards. The app (not the window) fetches the page once, never from addresses on this computer or the local network, and caches it outside the notes folder.
-- `src-tauri/src/launch.rs`: "Open folder in…". The page can only name an entry from its fixed list, never a command.
+- `src-tauri/src/update.rs`: Settings > Check for updates. Reads the latest release of this repository, downloads only its `shadow-notes-setup.exe`, and runs it with `/P /UPDATE /R` (a progress window that closes the app, upgrades it in place and opens it again).
 - `src-tauri/src/lib.rs`: the commands the page can call, and a guard that keeps the window on the app (other pages open in the browser).
 - `src-tauri/templates/`: the `AGENTS.md` and `CLAUDE.md` written on first run.
 - `src/highlight.ts`: the three-colour highlighter and how it is written to Markdown.

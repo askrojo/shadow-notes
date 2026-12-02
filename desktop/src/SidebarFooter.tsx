@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Trash2, RotateCcw, X, Sun, Moon, FileText, Folder, FolderOpen, SquareTerminal, Bot, Code, Settings, Globe, Sparkles, Keyboard } from 'lucide-react';
-import { vault, parentOf, titleOf, type Launcher, type Trashed } from './vault';
+import { Trash2, RotateCcw, X, Sun, Moon, FileText, Folder, Settings, Globe, Sparkles, Keyboard, RefreshCw } from 'lucide-react';
+import { parentOf, titleOf, type Trashed } from './vault';
 import { currentTheme, applyTheme, type Theme } from './theme';
-import { linkPreviewsOn, setLinkPreviews } from './media';
 import { BrowserExtension } from './BrowserExtension';
 import { ago } from './time';
 
@@ -15,9 +14,11 @@ type Props = {
   onRestore: (id: string) => void;
   onDeleteForever: (id: string) => void;
   onEmpty: () => void;
-  onOpenFolderIn: (id: string) => void;
   onShowWelcome: () => void;
   onShowShortcuts: () => void;
+  onCheckUpdates: () => void;
+  /** The newer version found at start-up, if any. */
+  updateReady: string | null;
 };
 
 /** Bottom of the sidebar: the trash (drop things on it to delete them), the theme switch and settings. */
@@ -114,13 +115,16 @@ export function SidebarFooter(p: Props) {
         >
           {theme === 'dark' ? <Sun /> : <Moon />}
         </button>
-        <SettingsMenu onOpenFolderIn={p.onOpenFolderIn} onShowWelcome={p.onShowWelcome} onShowShortcuts={p.onShowShortcuts} />
+        <SettingsMenu
+          onShowWelcome={p.onShowWelcome}
+          onShowShortcuts={p.onShowShortcuts}
+          onCheckUpdates={p.onCheckUpdates}
+          updateReady={p.updateReady}
+        />
       </div>
     </div>
   );
 }
-
-const launcherIcon = { files: FolderOpen, terminal: SquareTerminal, agent: Bot, editor: Code } as const;
 
 /** Closes a popup menu on Escape, a click outside it, or leaving the window. */
 function useDismiss(open: boolean, ref: React.RefObject<HTMLDivElement | null>, close: () => void) {
@@ -140,116 +144,64 @@ function useDismiss(open: boolean, ref: React.RefObject<HTMLDivElement | null>, 
   }, [open, ref, close]);
 }
 
-/**
- * Settings: open the notes folder in File Explorer, a terminal or an installed
- * coding agent (Claude Code, Codex, Gemini CLI, Antigravity), and link previews.
- * There is no "send to agent": the agent works on the folder itself.
- */
+/** Settings: the browser extension, the welcome tour, shortcuts and updates. */
 function SettingsMenu({
-  onOpenFolderIn,
   onShowWelcome,
   onShowShortcuts,
+  onCheckUpdates,
+  updateReady,
 }: {
-  onOpenFolderIn: (id: string) => void;
   onShowWelcome: () => void;
   onShowShortcuts: () => void;
+  onCheckUpdates: () => void;
+  updateReady: string | null;
 }) {
   const [open, setOpen] = useState(false);
-  const [launchers, setLaunchers] = useState<Launcher[] | null>(null);
-  const [previews, setPreviews] = useState(linkPreviewsOn);
   const [extension, setExtension] = useState(false);
   const closeExtension = useRef(() => setExtension(false)).current;
   const ref = useRef<HTMLDivElement>(null);
   const close = useRef(() => setOpen(false)).current;
   useDismiss(open, ref, close);
 
-  // Looked up each time, so an agent installed while the app is open shows up.
-  const toggle = () => {
-    if (!open) void vault.launchers().then(setLaunchers, () => setLaunchers([]));
-    setOpen((o) => !o);
-  };
+  const item = (Icon: typeof Globe, label: string, action: () => void, extra?: React.ReactNode) => (
+    <button
+      role="menuitem"
+      onClick={() => {
+        setOpen(false);
+        action();
+      }}
+    >
+      <Icon />
+      {label}
+      {extra}
+    </button>
+  );
 
   return (
-    <div className="open-in settings" ref={ref}>
+    <div className="settings" ref={ref}>
       <button
         className={`icon-btn${open ? ' on' : ''}`}
-        onClick={toggle}
-        title="Settings, and open the notes folder in your coding agent"
+        onClick={() => setOpen((o) => !o)}
+        title={updateReady ? `Settings. shadow notes ${updateReady} is ready to install` : 'Settings'}
         aria-label="Settings"
         aria-haspopup="menu"
         aria-expanded={open}
       >
         <Settings />
+        {updateReady && <span className="update-dot" aria-label="Update available" />}
       </button>
       {open && (
-        <div className="menu open-in-menu settings-menu" role="menu">
-          <p className="menu-label">Open notes folder in</p>
-          {(launchers ?? []).map((l) => {
-            const Icon = launcherIcon[l.kind] ?? SquareTerminal;
-            return (
-              <button
-                key={l.id}
-                role="menuitem"
-                onClick={() => {
-                  setOpen(false);
-                  onOpenFolderIn(l.id);
-                }}
-              >
-                <Icon />
-                {l.label}
-              </button>
-            );
-          })}
-          {launchers && !launchers.some((l) => l.kind === 'agent' || l.kind === 'editor') && (
-            <p className="menu-note">No coding agent found. Install Claude Code, Codex or Gemini CLI and it shows up here.</p>
+        <div className="menu settings-menu" role="menu">
+          {item(Globe, 'Browser extension', () => setExtension(true))}
+          {item(Sparkles, 'Welcome tour', onShowWelcome)}
+          {item(Keyboard, 'Keyboard shortcuts', onShowShortcuts, <kbd className="menu-kbd">Ctrl /</kbd>)}
+          <div className="menu-sep" />
+          {item(
+            RefreshCw,
+            updateReady ? `Update to ${updateReady}` : 'Check for updates',
+            onCheckUpdates,
+            updateReady ? <span className="update-dot inline" aria-hidden /> : undefined,
           )}
-          <button
-            role="menuitem"
-            className="menu-section"
-            onClick={() => {
-              setOpen(false);
-              setExtension(true);
-            }}
-          >
-            <Globe />
-            Browser extension
-          </button>
-          <button
-            role="menuitem"
-            onClick={() => {
-              setOpen(false);
-              onShowWelcome();
-            }}
-          >
-            <Sparkles />
-            Welcome tour
-          </button>
-          <button
-            role="menuitem"
-            onClick={() => {
-              setOpen(false);
-              onShowShortcuts();
-            }}
-          >
-            <Keyboard />
-            Keyboard shortcuts
-            <kbd className="menu-kbd">Ctrl /</kbd>
-          </button>
-          <label className="switch-row">
-            <span>
-              <span className="switch-title">Link previews</span>
-              <span className="menu-note">Title and picture for links on their own line</span>
-            </span>
-            <input
-              type="checkbox"
-              role="switch"
-              checked={previews}
-              onChange={(e) => {
-                setLinkPreviews(e.target.checked);
-                setPreviews(e.target.checked);
-              }}
-            />
-          </label>
         </div>
       )}
       {extension && <BrowserExtension onClose={closeExtension} />}

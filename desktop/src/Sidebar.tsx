@@ -39,16 +39,16 @@ type Props = {
   justCreated: { path: string } | null;
   /** Notes changed outside the app (by an agent, usually) since they were last opened. */
   changed: Set<string>;
-  /** Opens the notes folder in File Explorer, a terminal or an agent. */
-  onOpenFolderIn: (id: string) => void;
   /** Shows the welcome tour again. */
   onShowWelcome: () => void;
   onShowShortcuts: () => void;
+  onCheckUpdates: () => void;
+  updateReady: string | null;
 };
 
 const DRAG_TYPE = 'application/x-shadow-path';
 /** How far each folder level is indented, in pixels. */
-const INDENT = 20;
+const INDENT = 23;
 const isAgentFile = (p: string) => /^(AGENTS|CLAUDE)\.md$/i.test(p);
 
 type Menu = { entry: Entry; x: number; y: number };
@@ -362,11 +362,11 @@ export function Sidebar(p: Props) {
         <div className="head-actions">
           <button className="new-btn primary" onClick={() => p.onNewNote()} title="New note (Ctrl+N)">
             <FilePlus aria-hidden />
-            New note
+            <span className="btn-label">New note</span>
           </button>
-          <button className="new-btn" onClick={() => p.onNewFolder()} title="New folder">
+          <button className="new-btn secondary" onClick={() => p.onNewFolder()} title="New folder" aria-label="New folder">
             <FolderPlus aria-hidden />
-            New folder
+            <span className="btn-label">New folder</span>
           </button>
         </div>
       </div>
@@ -418,9 +418,10 @@ export function Sidebar(p: Props) {
         onRestore={p.onRestore}
         onDeleteForever={p.onDeleteForever}
         onEmpty={p.onEmptyTrash}
-        onOpenFolderIn={p.onOpenFolderIn}
         onShowWelcome={p.onShowWelcome}
         onShowShortcuts={p.onShowShortcuts}
+        onCheckUpdates={p.onCheckUpdates}
+        updateReady={p.updateReady}
       />
       {menu && (
         <RowMenu
