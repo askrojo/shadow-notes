@@ -1,7 +1,8 @@
 #!/bin/bash
 # Runs a milestone's "Done when" checks from the Android build plan.
 #
-#   scripts/verify.sh M0
+#   scripts/verify.sh M0          one milestone
+#   scripts/verify.sh M0 M1       several, each into its own out/<M>/
 #
 # Each check prints PASS, FAIL or SKIP (SKIP: a tool or device it needs isn't here,
 # so it did not run, which is not a pass). Logs, results.md and screenshots go to
@@ -11,21 +12,24 @@
 # cmdline-tools) and NDK_HOME for the Android build; a device or emulator on adb
 # for the device checks. In CI, .github/workflows/verify.yml provides all of it.
 set -u
-M="${1:?usage: verify.sh <milestone>, for example M0}"
+[ $# -ge 1 ] || { echo "usage: verify.sh <milestone>..., for example M0 M1"; exit 2; }
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 desk="$repo/desktop"
-out="$repo/out/$M"
-rm -rf "$out" && mkdir -p "$out"
 pkg=app.shadow.notepad
 # The release key in project files android-signing/ (its certificate, public).
 release_cert="6E790CB0F4C04D6D3374585A4E495FCEDAA9CA5A86ECC9A708E11C6FEAAF63D4"
 # The test build Rohit installed (v1.2.0) had versionCode 1002000.
 test_build_version_code=1002000
 
-results="$out/results.md"
-echo "# $M checks ($(date -u +%Y-%m-%dT%H:%MZ), $(git -C "$repo" rev-parse --short HEAD 2>/dev/null))" > "$results"
-echo >> "$results"
-passed=0; failed=0; skipped=0
+begin() {
+  M="$1"; out="$repo/out/$M"
+  rm -rf "$out" && mkdir -p "$out"
+  results="$out/results.md"
+  echo "# $M checks ($(date -u +%Y-%m-%dT%H:%MZ), $(git -C "$repo" rev-parse --short HEAD 2>/dev/null))" > "$results"
+  echo >> "$results"
+  passed=0; failed=0; skipped=0
+  echo "######## $M"
+}
 pass() { echo "PASS  $1"; echo "- PASS: $1" >> "$results"; passed=$((passed+1)); }
 fail() { echo "FAIL  $1${2:+: $2}"; echo "- FAIL: $1${2:+ ($2)}" >> "$results"; failed=$((failed+1)); }
 skip() { echo "SKIP  $1: $2"; echo "- SKIP: $1 ($2)" >> "$results"; skipped=$((skipped+1)); }
@@ -104,11 +108,48 @@ m0() {
   fi
 }
 
-case "$M" in
-  M0) m0 ;;
-  *) echo "No checks written for $M yet."; exit 2 ;;
-esac
+m1() {
+  local core="$desk/src-tauri"
+  # The contract suite: interrupted writes, (2) names, reserved names, case-insensitive
+  # collisions, folder delete to Trash, 30-day purge (and the rest of the suite).
+  if run cargo-test-storage bash -c "cd '$core' && cargo test -p shadow-core storage::"; then
+    n=$(grep -cE '^test storage::.* ok$' "$out/cargo-test-storage.log")
+    pass "cargo test -p shadow-core storage:: ($n tests)"
+    for t in interrupted_write_recovers_at_every_step interrupted_recovery_recovers_too duplicate_title_gets_2 \
+             reserved_names_are_rejected case_insensitive_collisions_are_caught \
+             folder_delete_moves_its_notes_to_trash purge_removes_items_older_than_30_days; do
+      if grep -qE "^test storage::tests::$t \.\.\. ok$" "$out/cargo-test-storage.log"; then pass "  contract: $t"
+      else fail "  contract: $t" "did not run or did not pass"; fi
+    done
+  else
+    fail "cargo test -p shadow-core storage::" "see cargo-test-storage.log"
+  fi
+  # Invariant 1: no std::fs in shadow-core outside storage/fs.rs.
+  (cd "$core" && grep -rn "std::fs" shadow-core/src --include=*.rs | grep -v storage/fs.rs) > "$out/invariant-1.log"
+  if [ -s "$out/invariant-1.log" ]; then cat "$out/invariant-1.log"; fail "invariant 1: std::fs only in storage/fs.rs" "see invariant-1.log"
+  else pass "invariant 1: grep std::fs outside storage/fs.rs returns nothing"; fi
+  # Extra: everything else still passes, and the core builds for the phone.
+  if run cargo-test-workspace bash -c "cd '$core' && cargo test --workspace"; then pass "cargo test --workspace (regression)"
+  else fail "cargo test --workspace (regression)" "see cargo-test-workspace.log"; fi
+  if rustup target list --installed 2>/dev/null | grep -q aarch64-linux-android; then
+    if run cargo-check-android bash -c "cd '$core' && cargo check -p shadow-core --target aarch64-linux-android"; then pass "shadow-core builds for aarch64-linux-android"
+    else fail "shadow-core builds for aarch64-linux-android" "see cargo-check-android.log"; fi
+  fi
+}
 
-echo >> "$results"
-echo "$passed passed, $failed failed, $skipped skipped" | tee -a "$results"
-[ "$failed" = 0 ] && [ "$skipped" = 0 ]
+finish() {
+  echo >> "$results"
+  echo "$M: $passed passed, $failed failed, $skipped skipped" | tee -a "$results"
+  [ "$failed" = 0 ] && [ "$skipped" = 0 ]
+}
+
+status=0
+for M in "$@"; do
+  case "$M" in
+    M0) begin M0; m0 ;;
+    M1) begin M1; m1 ;;
+    *) echo "No checks written for $M yet."; exit 2 ;;
+  esac
+  finish || status=1
+done
+exit $status

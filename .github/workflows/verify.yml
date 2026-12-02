@@ -10,15 +10,15 @@ on:
   workflow_dispatch:
     inputs:
       milestone:
-        description: 'Milestone, for example M0'
+        description: 'Milestones, for example M0 M1'
         type: string
-        default: M0
+        default: M0 M1
 
 permissions:
   contents: read
 
 env:
-  M: ${{ inputs.milestone || 'M0' }}
+  M: ${{ inputs.milestone || 'M0 M1' }}
   NDK_VERSION: 30.0.16248370
 
 jobs:
@@ -95,14 +95,14 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: bash desktop/scripts/verify.sh "$M"
+          script: bash desktop/scripts/verify.sh $M
 
       - name: Results
         if: always()
         run: |
-          cat "out/$M/results.md" 2>/dev/null || echo "no results"
+          for m in $M; do cat "out/$m/results.md" 2>/dev/null || echo "no results for $m"; done
           # The screenshots as text too, readable from the log without downloading.
-          for f in out/"$M"/*.png; do
+          for f in out/*/*.png; do
             [ -f "$f" ] || continue
             echo "-- screenshot $(basename "$f") (png, base64):"
             base64 -w 0 "$f"; echo

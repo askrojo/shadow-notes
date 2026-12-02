@@ -147,6 +147,8 @@ The **verify.yml** workflow runs it on an API 36 emulator.
 
 ## Layout
 
+- `src-tauri/shadow-core/`: the notes folder for the phone build (and later Windows) through a `Storage` trait: `storage/fs.rs` on a normal file system (the only place that may use `std::fs`), safe saves that survive a crash at any step (`write.rs`), file names valid on Android and Windows (`names.rs`), and the Trash with its 30-day purge (`trash.rs`). `storage/contract.rs` is the test suite every storage must pass: `cargo test -p shadow-core storage::`.
+
 - `src-tauri/src/vault.rs`: the folder store. All paths from the UI are checked to stay inside the Shadow folder and out of hidden folders, including through links on disk.
 - `src-tauri/src/watch.rs`: watches the folder and tells the page what changed.
 - `src-tauri/src/attachments.rs`: saving pasted files into `Attachments/`, finding the file a link points to, fixing links when notes move, and taking files along to the Trash.
