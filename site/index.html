@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>shadow notes</title>
-  <meta name="description" content="A small, fast notepad for Windows. Every note is a plain Markdown file in one folder, so your AI agents can read and tidy them. No account, no cloud.">
+  <meta name="description" content="A small, fast notepad for Windows and Android. Every note is a plain Markdown file in one folder, so your AI agents can read and tidy them. No account, no cloud.">
   <meta property="og:title" content="shadow notes">
-  <meta property="og:description" content="A small, fast notepad for Windows. Your notes are plain files your AI agents can work with.">
+  <meta property="og:description" content="A small, fast notepad for Windows and Android. Your notes are plain files your AI agents can work with.">
   <meta property="og:url" content="https://shadownotes.co">
   <meta name="theme-color" content="#1c1c1c">
   <link rel="icon" href="logo.svg" type="image/svg+xml">
@@ -165,7 +165,9 @@
     h2 { font-size: clamp(30px, 4.4vw, 44px); line-height: 1.1; letter-spacing: -.03em; margin: 0 0 18px; max-width: 18ch; text-wrap: balance; }
     .section-lede { color: var(--muted); font-size: 18px; max-width: 52ch; margin: 0 0 48px; }
 
-    .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+    .grid { display: grid; gap: 16px; grid-template-columns: 1fr; }
+    @media (min-width: 600px) { .grid { grid-template-columns: repeat(2, 1fr); } }
+    @media (min-width: 1000px) { .grid { grid-template-columns: repeat(4, 1fr); } }
     .card { border: 1px solid var(--line); border-radius: var(--r-xl); padding: 28px; background: var(--card); }
     .card .ic { width: 42px; height: 42px; border-radius: var(--r-lg); display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-text); margin-bottom: 20px; }
     .card .ic svg { width: 20px; height: 20px; }
@@ -208,6 +210,7 @@
     .plat small { display: block; color: var(--muted); font-size: 13px; }
     .tag { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: var(--hover); color: var(--muted); white-space: nowrap; }
     .tag.ready { background: var(--accent-soft); color: var(--accent-text); }
+    [hidden] { display: none !important; }
     details.note { max-width: 620px; margin: 28px auto 0; text-align: left; border: 1px solid var(--line); border-radius: var(--r-lg); padding: 14px 18px; }
     details.note summary { cursor: pointer; font-weight: 500; }
     details.note p { color: var(--muted); font-size: 15px; margin: 10px 0 0; }
@@ -240,7 +243,7 @@
     <div class="wrap hero">
       <div class="pill"><span class="dot"></span>Works with Claude Code, Codex and Gemini CLI</div>
       <h1>A notepad your <mark>AI agents</mark> can read.</h1>
-      <p class="lede">shadow notes is a small, fast notepad for Windows. Every note is a plain Markdown file in one folder on your computer. No account, no cloud.</p>
+      <p class="lede">shadow notes is a small, fast notepad for Windows and Android. Every note is a plain Markdown file in one folder on your device. No account, no cloud.</p>
       <div class="cta">
         <a class="btn btn-primary" href="#download" data-download>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
@@ -318,7 +321,17 @@
           <div class="card">
             <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
             <h4>Private by design</h4>
-            <p>No account, no sync, no tracking, no built-in AI. Open source (MIT), so anyone can check what it does.</p>
+            <p>No account, no cloud, no tracking, no built-in AI. Open source (MIT), so anyone can check what it does.</p>
+          </div>
+          <div class="card">
+            <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><path d="M12 20h.01"/></svg></div>
+            <h4>Sync over your own Wi-Fi</h4>
+            <p>Pair your computer and phone once with a QR code. Notes go straight between them over your own Wi-Fi, encrypted, never through the internet.</p>
+          </div>
+          <div class="card">
+            <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg></div>
+            <h4>On your phone too</h4>
+            <p>The same app on Android. Share a link or a highlight from any app and it lands in your Inbox, ready on your computer next time they sync.</p>
           </div>
         </div>
       </div>
@@ -359,7 +372,7 @@
       <div class="wrap">
         <div class="promise">
           <div><b>No account</b><span>Install it and start writing.</span></div>
-          <div><b>No cloud</b><span>Your notes stay in Documents\Shadow.</span></div>
+          <div><b>No cloud</b><span>Your notes stay on your own devices.</span></div>
           <div><b>No lock-in</b><span>Plain files you can take anywhere.</span></div>
           <div><b>Small and fast</b><span>Opens instantly, stays out of the way.</span></div>
         </div>
@@ -370,22 +383,30 @@
       <div class="wrap">
         <p class="eyebrow">Download</p>
         <h2>Get shadow notes</h2>
-        <p class="section-lede">Windows first. Mac and Android are on the way.</p>
+        <p class="section-lede" data-plat-lede>Windows now. Android very soon, Mac later.</p>
         <div class="platforms">
           <div class="plat"><div><b>Windows</b><small>Windows 10 and 11</small></div><span class="tag ready">Available</span></div>
           <div class="plat"><div><b>Mac</b><small>Apple silicon and Intel</small></div><span class="tag">Coming later</span></div>
-          <div class="plat"><div><b>Android</b><small>Phones and tablets</small></div><span class="tag">Coming later</span></div>
+          <div class="plat"><div><b>Android</b><small>Android 8 and newer</small></div><span class="tag" data-android-tag>Coming soon</span></div>
         </div>
         <div class="cta">
           <a class="btn btn-primary" href="https://github.com/askrojo/shadow-notes/releases/latest/download/shadow-notes-setup.exe" data-download>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
             Download for Windows
           </a>
+          <a class="btn btn-ghost" href="https://github.com/askrojo/shadow-notes/releases/latest/download/shadow-notes.apk" data-android hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
+            Download for Android
+          </a>
         </div>
         <p class="fine" data-version>Windows 10 and 11</p>
         <details class="note">
           <summary>Windows says "Windows protected your PC"?</summary>
           <p>shadow notes is new, so Windows hasn't seen it many times yet. Click <b>More info</b>, then <b>Run anyway</b>. This message goes away once the app is signed and more people have installed it.</p>
+        </details>
+        <details class="note" data-android hidden>
+          <summary>Installing on Android</summary>
+          <p>Open this page on your phone and tap <b>Download for Android</b>, then open the file. Android asks once to allow installs from your browser. On first start, shadow notes asks for access to files so your notes can live as plain files in <b>Documents/Shadow</b>.</p>
         </details>
       </div>
     </section>
@@ -415,10 +436,25 @@
       .then(function (rel) {
         if (!rel || !rel.tag_name) return;
         var exe = (rel.assets || []).filter(function (a) { return a.name === 'shadow-notes-setup.exe'; })[0];
+        var apk = (rel.assets || []).filter(function (a) { return a.name === 'shadow-notes.apk'; })[0];
         var size = exe ? ' · ' + Math.max(1, Math.round(exe.size / 1048576)) + ' MB' : '';
+        var platforms = apk ? 'Windows 10 and 11, Android 8 and newer' : 'Windows 10 and 11';
         document.querySelectorAll('[data-version]').forEach(function (el) {
-          el.textContent = 'Version ' + rel.tag_name.replace(/^v/, '') + size + ' · Windows 10 and 11';
+          el.textContent = 'Version ' + rel.tag_name.replace(/^v/, '') + size + ' · ' + platforms;
         });
+        if (!apk) return;
+        // The Android app is in this release: offer it, and lead with it on a phone.
+        document.querySelectorAll('[data-android]').forEach(function (el) { el.hidden = false; });
+        var tag = document.querySelector('[data-android-tag]');
+        if (tag) { tag.textContent = 'Available'; tag.classList.add('ready'); }
+        var lede = document.querySelector('[data-plat-lede]');
+        if (lede) lede.textContent = 'Windows and Android now. Mac is on the way.';
+        if (/Android/i.test(navigator.userAgent)) {
+          document.querySelectorAll('.hero [data-download]').forEach(function (a) {
+            a.href = 'https://github.com/askrojo/shadow-notes/releases/latest/download/shadow-notes.apk';
+            a.lastChild.textContent = ' Download for Android';
+          });
+        }
       })
       .catch(function () {});
   </script>
