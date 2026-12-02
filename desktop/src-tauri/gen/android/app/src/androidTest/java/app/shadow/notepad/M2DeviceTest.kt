@@ -143,7 +143,10 @@ class M2DeviceTest {
         val tree = FolderGrant.tree(ctx) ?: run { fail("no folder granted (test1 must pass first)"); return }
         instrumentation.runOnMainSync { SafNative.start(ctx) }
         val out = SafNative.runContract(tree.toString(), "contract")
-        if (!out.trim().startsWith("[")) fail("contract suite did not run: $out")
+        if (!out.trim().startsWith("[")) {
+            Log.e(TAG, "FAIL contract suite did not run: $out")
+            fail("contract suite did not run: $out")
+        }
         val results = JSONArray(out)
         val failed = mutableListOf<String>()
         for (i in 0 until results.length()) {
@@ -170,7 +173,11 @@ class M2DeviceTest {
             val i = WebShell.Last.insets ?: return false
             return WebShell.Last.applied == "${i.top}px ${i.right}px ${i.bottom}px ${i.left}px ${i.ime}px page"
         }
-        assertTrue("the page never got the insets (${WebShell.Last.insets} vs ${WebShell.Last.applied})", waitUntil(40_000) { applied() })
+        if (!waitUntil(40_000) { applied() }) {
+            shot("no-insets")
+            Log.e(TAG, "FAIL insets never reached the page: ${WebShell.Last.insets} vs ${WebShell.Last.applied}")
+            fail("the page never got the insets (${WebShell.Last.insets} vs ${WebShell.Last.applied})")
+        }
         Thread.sleep(4_000)
         val portrait = WebShell.Last.insets!!
         Log.i(TAG, "portrait insets $portrait")

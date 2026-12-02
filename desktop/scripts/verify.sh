@@ -177,6 +177,11 @@ m2() {
   mkdir -p "$out/test-results"
   find "$android/app/build/outputs/androidTest-results" -name '*.xml' -exec cp {} "$out/test-results/" \; 2>/dev/null
   adb logcat -d > "$out/logcat.txt"
+  # Why a test failed, readable in the job log: JUnit's messages, crashes, Rust panics.
+  for x in "$out"/test-results/*.xml; do
+    [ -f "$x" ] && grep -A12 "<failure" "$x" | head -n 60
+  done
+  grep -E "FATAL EXCEPTION|AndroidRuntime|panicked|RustStdoutStderr|UnsatisfiedLink|Fatal signal|TestRunner: failed" -A3 "$out/logcat.txt" | head -n 80
   grep -E " (shadow-m2|shadow-shell)" "$out/logcat.txt" | sed -E 's/^.*(shadow-m2|shadow-shell)[^:]*: /  /' | tee "$out/device-test.log"
   # The test's own lines, as checks.
   if grep -q "PASS picker" "$out/device-test.log"; then pass "  UiAutomator: Choose folder, create Shadow, Use this folder, Allow: lasting read+write grant"
