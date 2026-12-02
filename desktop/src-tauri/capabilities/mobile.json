@@ -3,6 +3,6 @@
   "identifier": "mobile",
   "description": "Phone only: scanning another device's pairing QR code with the camera.",
   "platforms": ["android", "iOS"],
-  "windows": ["main"],
+  "windows": ["main", "main-*"],
   "permissions": ["barcode-scanner:allow-scan", "barcode-scanner:allow-cancel", "barcode-scanner:allow-check-permissions", "barcode-scanner:allow-request-permissions", "barcode-scanner:allow-open-app-settings"]
 }

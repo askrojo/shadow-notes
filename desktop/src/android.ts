@@ -80,6 +80,7 @@ export function startShell(): void {
   barsFollowTheme();
   const media = window.matchMedia('(prefers-color-scheme: dark)');
   media.addEventListener('change', barsFollowTheme);
+  window.addEventListener('shadow-theme', barsFollowTheme);
   new MutationObserver(barsFollowTheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 }
 

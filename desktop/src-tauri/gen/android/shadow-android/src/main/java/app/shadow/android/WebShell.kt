@@ -10,6 +10,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewFeature
 import org.json.JSONObject
 
 /**
@@ -48,6 +50,7 @@ class WebShell(private val activity: ComponentActivity) {
     /** Call once the WebView exists. */
     fun attach(view: WebView, back: () -> Unit) {
         web = view
+        applyWebDark()
         ViewCompat.setOnApplyWindowInsetsListener(view) { _, all ->
             val density = activity.resources.displayMetrics.density
             val bars = all.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
@@ -80,6 +83,33 @@ class WebShell(private val activity: ComponentActivity) {
     /** The phone switched between light and dark (the activity keeps running). */
     fun onConfigurationChanged() {
         applyBars()
+        applyWebDark()
+        // Let the page check its theme again (its bar colours follow it), now and once
+        // the WebView has passed the new colour scheme to the page.
+        web?.let { w ->
+            val again = Runnable { w.evaluateJavascript("window.dispatchEvent(new Event('shadow-theme'))", null) }
+            w.post(again)
+            w.postDelayed(again, 500)
+        }
+    }
+
+    /**
+     * Older WebViews (before algorithmic darkening, such as the one an API 30 phone
+     * ships with) keep prefers-color-scheme light unless force dark is on. Turn it on
+     * with the page's own dark theme only (no darkening of a light page), following
+     * the system. Newer WebViews follow the app's DayNight theme by themselves.
+     */
+    @Suppress("DEPRECATION")
+    private fun applyWebDark() {
+        val w = web ?: return
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) return
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) return
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK_STRATEGY)) {
+            WebSettingsCompat.setForceDarkStrategy(w.settings, WebSettingsCompat.DARK_STRATEGY_WEB_THEME_DARKENING_ONLY)
+        }
+        val mode = if (systemDark()) WebSettingsCompat.FORCE_DARK_ON else WebSettingsCompat.FORCE_DARK_OFF
+        WebSettingsCompat.setForceDark(w.settings, mode)
+        Log.i(TAG, "old WebView: force dark ${if (mode == WebSettingsCompat.FORCE_DARK_ON) "on" else "off"} (page theme only)")
     }
 
     /** A message from the page. True if it was one of ours. */
