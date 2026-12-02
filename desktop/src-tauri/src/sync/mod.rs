@@ -164,6 +164,9 @@ pub struct Engine {
     mdns: Mutex<Option<mdns_sd::ServiceDaemon>>,
     /// Pairing hosts mDNS has seen, for "Enter a code".
     hosts: Mutex<Vec<SocketAddr>>,
+    /// False for Android's background job, which only reaches out: the app (when it
+    /// runs) is the one that answers.
+    listens: bool,
     wake: (Mutex<Wake>, Condvar),
     notify: Notify,
 }
@@ -271,6 +274,7 @@ impl Engine {
             port: Mutex::default(),
             mdns: Mutex::default(),
             hosts: Mutex::default(),
+            listens: true,
             wake: (Mutex::default(), Condvar::new()),
             notify,
         });
@@ -425,9 +429,16 @@ impl Engine {
                 std::thread::spawn(move || me.answer(stream));
             }
         });
+        self.browse();
+        self.announce();
+        true
+    }
+
+    /// Looks for the other devices on the network (mDNS), once.
+    fn browse(self: &Arc<Self>) {
         // Tests talk over loopback only.
-        if cfg!(test) {
-            return true;
+        if cfg!(test) || self.mdns.lock().unwrap().is_some() {
+            return;
         }
         match mdns_sd::ServiceDaemon::new() {
             Ok(d) => {
@@ -440,11 +451,9 @@ impl Engine {
                     });
                 }
                 *self.mdns.lock().unwrap() = Some(d);
-                self.announce();
             }
             Err(e) => eprintln!("shadow notes: sync can't use mDNS, using remembered addresses only: {e}"),
         }
-        true
     }
 
     /// (Re)announces this device on the network, with whether it is pairing.
@@ -716,7 +725,9 @@ impl Engine {
         if peers.is_empty() {
             return 0;
         }
-        self.ensure_network();
+        if self.listens {
+            self.ensure_network();
+        }
         let mut reached = 0;
         for peer in peers {
             for attempt in 0..3 {
@@ -1065,11 +1076,15 @@ pub fn sync_once(vault_root: std::path::PathBuf, data_dir: std::path::PathBuf) -
         return Ok(e.sync_all());
     }
     let vault = Arc::new(Vault::open(vault_root)?);
-    let engine = Engine::new(vault, data_dir, Box::new(|_| {}))?;
-    if !engine.has_peers() {
+    let mut engine = Engine::new(vault, data_dir, Box::new(|_| {}))?;
+    // Nothing paired, or the person turned background sync off.
+    if !engine.keeps_running() {
         return Ok(0);
     }
-    engine.ensure_network();
+    if let Some(e) = Arc::get_mut(&mut engine) {
+        e.listens = false;
+    }
+    engine.browse();
     // Give mDNS a moment to find the other devices; remembered addresses are tried anyway.
     std::thread::sleep(Duration::from_secs(3));
     let n = engine.sync_all();

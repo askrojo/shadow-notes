@@ -59,7 +59,7 @@ pub fn plan(here: &Hashes, there: &Hashes, base: &Hashes) -> Vec<Action> {
 }
 
 /// A free name for the other device's copy of `path` when both changed it:
-/// `Notes/Plan (conflict, Pixel 8).md`, then `... 2).md` and so on.
+/// `Notes/Plan (conflict, Pixel 8).md`, then `Plan (conflict 2, Pixel 8).md` and so on.
 pub fn conflict_name(path: &str, device: &str, taken: &dyn Fn(&str) -> bool) -> String {
     let (dir, file) = match path.rsplit_once('/') {
         Some((d, f)) => (format!("{d}/"), f),
@@ -73,8 +73,8 @@ pub fn conflict_name(path: &str, device: &str, taken: &dyn Fn(&str) -> bool) -> 
     let device = device.trim();
     let device = if device.is_empty() { "other device" } else { device };
     for n in 1.. {
-        let suffix = if n == 1 { String::new() } else { format!(" {n}") };
-        let name = format!("{dir}{stem} (conflict, {device}{suffix}){ext}");
+        let n = if n == 1 { String::new() } else { format!(" {n}") };
+        let name = format!("{dir}{stem} (conflict{n}, {device}){ext}");
         if !taken(&name) {
             return name;
         }
@@ -142,7 +142,7 @@ mod tests {
         assert_eq!(conflict_name("Ideas/Plan.md", "Pixel 8", &none), "Ideas/Plan (conflict, Pixel 8).md");
         assert_eq!(conflict_name("photo.png", "PC", &none), "photo (conflict, PC).png");
         let first_taken = |n: &str| n == "Plan (conflict, PC).md";
-        assert_eq!(conflict_name("Plan.md", "PC", &first_taken), "Plan (conflict, PC 2).md");
+        assert_eq!(conflict_name("Plan.md", "PC", &first_taken), "Plan (conflict 2, PC).md");
         assert_eq!(conflict_name("Plan.md", "a/b:c", &none), "Plan (conflict, abc).md");
     }
 }
