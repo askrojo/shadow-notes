@@ -1,102 +1,109 @@
+#![cfg_attr(mobile, allow(dead_code))]
+
 mod attachments;
 mod browsers;
 mod capture;
 mod preview;
+mod share;
+mod sync;
 mod update;
 mod vault;
 mod watch;
 
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use tauri::{Emitter, Manager, State, Url, Webview, Wry};
 use tauri_plugin_opener::OpenerExt;
 use vault::{Entry, Hit, Result, Saved, Trashed, Vault};
+
+type V<'a> = State<'a, Arc<Vault>>;
+type Sync<'a> = State<'a, Arc<sync::Engine>>;
 
 // Commands marked `async` run off the main thread, so reading a big folder or
 // searching many notes never freezes the window.
 
 #[tauri::command]
-fn vault_info(v: State<Vault>) -> String {
+fn vault_info(v: V) -> String {
     v.root().to_string_lossy().into_owned()
 }
 
 #[tauri::command(async)]
-fn list_tree(v: State<Vault>) -> Result<Vec<Entry>> {
+fn list_tree(v: V) -> Result<Vec<Entry>> {
     v.tree()
 }
 
 #[tauri::command(async)]
-fn read_note(v: State<Vault>, path: String) -> Result<String> {
+fn read_note(v: V, path: String) -> Result<String> {
     v.read_note(&path)
 }
 
 #[tauri::command(async)]
-fn note_modified(v: State<Vault>, path: String) -> Result<u64> {
+fn note_modified(v: V, path: String) -> Result<u64> {
     v.note_modified(&path)
 }
 
 #[tauri::command(async)]
-fn write_note(v: State<Vault>, path: String, content: String, expected: Option<String>) -> Result<Saved> {
+fn write_note(v: V, path: String, content: String, expected: Option<String>) -> Result<Saved> {
     v.write_note(&path, &content, expected.as_deref())
 }
 
 #[tauri::command(async)]
-fn trash_copy(v: State<Vault>, path: String, content: String) -> Result<()> {
+fn trash_copy(v: V, path: String, content: String) -> Result<()> {
     v.trash_copy(&path, &content)
 }
 
 #[tauri::command(async)]
-fn create_note(v: State<Vault>, folder: String, title: String) -> Result<String> {
+fn create_note(v: V, folder: String, title: String) -> Result<String> {
     v.create_note(&folder, &title)
 }
 
 #[tauri::command(async)]
-fn create_folder(v: State<Vault>, parent: String, name: String) -> Result<String> {
+fn create_folder(v: V, parent: String, name: String) -> Result<String> {
     v.create_folder(&parent, &name)
 }
 
 #[tauri::command(async)]
-fn rename_entry(v: State<Vault>, path: String, name: String) -> Result<String> {
+fn rename_entry(v: V, path: String, name: String) -> Result<String> {
     v.rename(&path, &name)
 }
 
 #[tauri::command(async)]
-fn move_entry(v: State<Vault>, path: String, folder: String) -> Result<String> {
+fn move_entry(v: V, path: String, folder: String) -> Result<String> {
     v.move_to(&path, &folder)
 }
 
 #[tauri::command(async)]
-fn search_notes(v: State<Vault>, query: String) -> Result<Vec<Hit>> {
+fn search_notes(v: V, query: String) -> Result<Vec<Hit>> {
     v.search(&query, 50)
 }
 
 #[tauri::command(async)]
-fn list_trash(v: State<Vault>) -> Result<Vec<Trashed>> {
+fn list_trash(v: V) -> Result<Vec<Trashed>> {
     v.trash()
 }
 
 #[tauri::command(async)]
-fn restore_entry(v: State<Vault>, id: String) -> Result<String> {
+fn restore_entry(v: V, id: String) -> Result<String> {
     v.restore(&id)
 }
 
 #[tauri::command(async)]
-fn delete_forever(v: State<Vault>, id: String) -> Result<()> {
+fn delete_forever(v: V, id: String) -> Result<()> {
     v.delete_forever(&id)
 }
 
 #[tauri::command(async)]
-fn empty_trash(v: State<Vault>) -> Result<()> {
+fn empty_trash(v: V) -> Result<()> {
     v.empty_trash()
 }
 
 #[tauri::command(async)]
-fn delete_entry(v: State<Vault>, path: String) -> Result<()> {
+fn delete_entry(v: V, path: String) -> Result<()> {
     v.delete(&path)
 }
 
 #[tauri::command(async)]
-fn discard_entry(v: State<Vault>, path: String) -> Result<bool> {
+fn discard_entry(v: V, path: String) -> Result<bool> {
     v.discard(&path)
 }
 
@@ -104,7 +111,7 @@ fn discard_entry(v: State<Vault>, path: String) -> Result<bool> {
 /// path in the notes folder. The file comes as the raw request body (no JSON), its
 /// name in the `x-file-name` header.
 #[tauri::command(async)]
-fn save_attachment(v: State<Vault>, request: tauri::ipc::Request<'_>) -> Result<String> {
+fn save_attachment(v: V, request: tauri::ipc::Request<'_>) -> Result<String> {
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err("expected the file's bytes".into());
     };
@@ -119,17 +126,21 @@ fn save_attachment(v: State<Vault>, request: tauri::ipc::Request<'_>) -> Result<
 
 /// The file a note links to (`target` as written in the note), if it exists.
 #[tauri::command(async)]
-fn find_attachment(v: State<Vault>, note: String, target: String) -> Result<Option<attachments::Found>> {
+fn find_attachment(v: V, note: String, target: String) -> Result<Option<attachments::Found>> {
     attachments::find(&v, &note, &target)
 }
 
 /// Opens an attached file in its usual app. Only known safe kinds (pictures,
 /// media, PDFs, documents) are opened; anything else is shown in File Explorer.
 #[tauri::command(async)]
-fn open_attachment(app: tauri::AppHandle, v: State<Vault>, rel: String, reveal: bool) -> Result<()> {
+fn open_attachment(app: tauri::AppHandle, v: V, rel: String, reveal: bool) -> Result<()> {
     let path = v.resolve(&rel)?;
     if !std::fs::symlink_metadata(&path).map(|m| m.is_file()).unwrap_or(false) {
         return Err(format!("not found: {rel}"));
+    }
+    #[cfg(mobile)]
+    if !attachments::opens_safely(&path) {
+        return Err("this kind of file can't be opened here".into());
     }
     if reveal || !attachments::opens_safely(&path) {
         return app.opener().reveal_item_in_dir(&path).map_err(|e| e.to_string());
@@ -141,11 +152,19 @@ fn open_attachment(app: tauri::AppHandle, v: State<Vault>, rel: String, reveal: 
 /// Used when Ctrl+V reaches the window without the picture, which some systems do.
 /// Returns where it was saved, or nothing when the clipboard holds no picture.
 #[tauri::command(async)]
-fn paste_image(v: State<Vault>, name: String) -> Result<Option<String>> {
-    let Ok(mut clipboard) = arboard::Clipboard::new() else { return Ok(None) };
-    let Ok(img) = clipboard.get_image() else { return Ok(None) };
-    let png = attachments::encode_png(img.width, img.height, &img.bytes)?;
-    attachments::save(&v, &name, &png).map(Some)
+fn paste_image(v: V, name: String) -> Result<Option<String>> {
+    #[cfg(mobile)]
+    return {
+        let _ = (v, name);
+        Ok(None)
+    };
+    #[cfg(desktop)]
+    {
+        let Ok(mut clipboard) = arboard::Clipboard::new() else { return Ok(None) };
+        let Ok(img) = clipboard.get_image() else { return Ok(None) };
+        let png = attachments::encode_png(img.width, img.height, &img.bytes)?;
+        attachments::save(&v, &name, &png).map(Some)
+    }
 }
 
 /// A web link's title, site and picture, for a link card.
@@ -168,10 +187,16 @@ fn check_update(app: tauri::AppHandle) -> Result<update::Update> {
 fn install_update(app: tauri::AppHandle) -> Result<()> {
     let found = update::check(&app.package_info().version.to_string())?;
     let url = found.url.filter(|_| found.available).ok_or("there is no newer version to install")?;
-    let installer = update::download(&url)?;
-    update::run(&installer)?;
-    app.exit(0);
-    Ok(())
+    // On a phone the new version downloads in the browser, and Android installs it.
+    #[cfg(mobile)]
+    return app.opener().open_url(&url, None::<&str>).map_err(|e| e.to_string());
+    #[cfg(desktop)]
+    {
+        let installer = update::download(&url)?;
+        update::run(&installer)?;
+        app.exit(0);
+        Ok(())
+    }
 }
 
 /// Whether the browser extension can save into the notes folder, and where the copy
@@ -232,6 +257,142 @@ pub fn main_entry() {
 /// Keeps the folder watch running for as long as the app is open.
 struct Watching(#[allow(dead_code)] Mutex<Option<watch::Watcher>>);
 
+/// Which system the app runs on and its version, for the page.
+#[derive(serde::Serialize)]
+struct AppInfo {
+    platform: &'static str,
+    version: String,
+}
+
+#[tauri::command]
+fn app_info(app: tauri::AppHandle) -> AppInfo {
+    let platform = if cfg!(target_os = "android") {
+        "android"
+    } else if cfg!(target_os = "ios") {
+        "ios"
+    } else if cfg!(windows) {
+        "windows"
+    } else if cfg!(target_os = "macos") {
+        "macos"
+    } else {
+        "linux"
+    };
+    AppInfo { platform, version: app.package_info().version.to_string() }
+}
+
+// ---- Wi-Fi sync ----
+
+#[tauri::command]
+fn sync_status(s: Sync) -> sync::Status {
+    s.status()
+}
+
+/// Shows a code and QR code another device can pair with.
+#[tauri::command(async)]
+fn sync_pair_start(s: Sync) -> Result<sync::PairingInfo> {
+    s.pair_start()
+}
+
+#[tauri::command]
+fn sync_pair_stop(s: Sync) {
+    s.pair_stop()
+}
+
+/// Pairs with the device showing `code`. `scanned` is the text of its QR code,
+/// which also says where to find it. Returns the other device's name.
+#[tauri::command(async)]
+fn sync_pair_join(s: Sync, code: Option<String>, scanned: Option<String>) -> Result<String> {
+    if let Some(text) = scanned {
+        let (code, addrs) = sync::parse_pairing(&text).ok_or("that QR code isn't a shadow notes pairing code")?;
+        return s.pair_join(&code, &addrs);
+    }
+    s.pair_join(code.as_deref().unwrap_or(""), &[])
+}
+
+#[tauri::command]
+fn sync_now(s: Sync) {
+    s.poke()
+}
+
+#[tauri::command]
+fn sync_forget(s: Sync, id: String) -> Result<()> {
+    s.forget(&id)
+}
+
+#[tauri::command]
+fn sync_set_name(s: Sync, name: String) -> Result<()> {
+    s.set_name(&name)
+}
+
+#[tauri::command]
+fn sync_set_background(s: Sync, on: bool) -> Result<()> {
+    s.set_background(on)
+}
+
+/// Closing the window: with a device paired (and the setting on), the app hides in
+/// the tray and goes on syncing. False means the window should close as usual.
+#[tauri::command]
+fn hide_to_tray(app: tauri::AppHandle, window: tauri::WebviewWindow, s: Sync) -> bool {
+    #[cfg(desktop)]
+    if s.keeps_running() && tray::ensure(&app).is_ok() {
+        return window.hide().is_ok();
+    }
+    let _ = (app, window, s);
+    false
+}
+
+/// Saves what another app shared (Android's Share menu) and says where it went.
+#[tauri::command(async)]
+fn save_share(v: V, text: String, subject: String, files: Vec<(String, String)>) -> Result<capture::Outcome> {
+    share::save(&v, &text, &subject, &files)
+}
+
+#[cfg(desktop)]
+mod tray {
+    use tauri::menu::{Menu, MenuItem};
+    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+    use tauri::{AppHandle, Manager};
+
+    pub fn show_main(app: &AppHandle) {
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.unminimize();
+            let _ = w.show();
+            let _ = w.set_focus();
+        }
+    }
+
+    /// The icon by the clock while the window is hidden: open, sync now, quit.
+    pub fn ensure(app: &AppHandle) -> tauri::Result<()> {
+        if app.tray_by_id("main").is_some() {
+            return Ok(());
+        }
+        let open = MenuItem::with_id(app, "open", "Open shadow notes", true, None::<&str>)?;
+        let sync = MenuItem::with_id(app, "sync", "Sync now", true, None::<&str>)?;
+        let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+        let menu = Menu::with_items(app, &[&open, &sync, &quit])?;
+        let mut builder = TrayIconBuilder::with_id("main")
+            .tooltip("shadow notes: syncing in the background")
+            .menu(&menu)
+            .show_menu_on_left_click(false)
+            .on_menu_event(|app, e| match e.id.as_ref() {
+                "open" => show_main(app),
+                "sync" => app.state::<std::sync::Arc<crate::sync::Engine>>().poke(),
+                "quit" => app.exit(0),
+                _ => {}
+            })
+            .on_tray_icon_event(|tray, e| {
+                if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+                    show_main(tray.app_handle());
+                }
+            });
+        if let Some(icon) = app.default_window_icon() {
+            builder = builder.icon(icon.clone());
+        }
+        builder.build(app)?;
+        Ok(())
+    }
+}
+
 /// The window only ever shows the app itself. A link that tries to take the window
 /// somewhere else (a dropped file, a stray `<a>`, a script that got in) is stopped,
 /// and web and mail links go to the default browser or mail app instead.
@@ -262,7 +423,13 @@ fn allow_navigation(webview: &Webview<Wry>, url: &Url) -> bool {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Opening the app again while it is hidden in the tray shows that window.
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| tray::show_main(app)));
+    #[cfg(mobile)]
+    let builder = builder.plugin(tauri_plugin_barcode_scanner::init());
+    builder
         // The plugin's page script would open any `target="_blank"` link on a plain
         // click, links in notes included. Links open only through openLink() in
         // vault.ts (Ctrl+click or the link bar), which checks them first.
@@ -273,15 +440,39 @@ pub fn run() {
                 .build(),
         )
         .setup(|app| {
-            let vault = Vault::open(default_vault_root())?;
-            // Agents edit the folder directly; tell the page whenever something changes.
+            let vault = Arc::new(Vault::open(default_vault_root())?);
+            // Wi-Fi sync. What it remembers lives in the app's own data folder.
+            let data = std::env::var_os("SHADOW_DATA").map(PathBuf::from).or_else(|| app.path().app_data_dir().ok()).ok_or("no data folder")?;
             let handle = app.handle().clone();
+            let engine = sync::Engine::new(
+                vault.clone(),
+                data.join("sync"),
+                Box::new(move |e| match e {
+                    sync::Event::Changed => {
+                        let _ = handle.emit("sync-changed", ());
+                    }
+                    sync::Event::Paired(name) => {
+                        let _ = handle.emit("sync-paired", name);
+                    }
+                }),
+            )?;
+            // Agents edit the folder directly; tell the page whenever something
+            // changes, and let the other devices know.
+            let handle = app.handle().clone();
+            let poke = engine.clone();
             let watcher = watch::start(vault.root().to_path_buf(), move |changes| {
                 let _ = handle.emit(watch::EVENT, changes);
+                poke.poke();
             })
             .map_err(|e| eprintln!("shadow notes: not watching the notes folder: {e}"))
             .ok();
             app.manage(Watching(Mutex::new(watcher)));
+            engine.start();
+            #[cfg(desktop)]
+            if engine.keeps_running() {
+                let _ = tray::ensure(app.handle());
+            }
+            app.manage(engine);
             // Pictures and videos in notes are shown straight from the notes folder,
             // and from nowhere else on the computer.
             let scope = app.asset_protocol_scope();
@@ -292,6 +483,7 @@ pub fn run() {
             app.manage(preview::Previews::new(app.path().app_cache_dir().ok().map(|d| d.join("link-previews.json"))));
             app.manage(vault);
             // Keeps saving from the browser pointed at this copy of the app.
+            #[cfg(desktop)]
             std::thread::spawn(|| {
                 if let Ok(exe) = browsers::exe_path() {
                     if let Err(e) = browsers::register(&exe) {
@@ -302,6 +494,7 @@ pub fn run() {
             // The window starts hidden and the page shows it once the first note
             // has drawn, so there is no blank flash. This is a safety net in case
             // the page never gets that far.
+            #[cfg(desktop)]
             if let Some(win) = app.get_webview_window("main") {
                 std::thread::spawn(move || {
                     std::thread::sleep(std::time::Duration::from_secs(3));
@@ -337,8 +530,31 @@ pub fn run() {
             paste_image,
             browser_extension,
             connect_browsers,
-            show_extension_folder
+            show_extension_folder,
+            app_info,
+            sync_status,
+            sync_pair_start,
+            sync_pair_stop,
+            sync_pair_join,
+            sync_now,
+            sync_forget,
+            sync_set_name,
+            sync_set_background,
+            hide_to_tray,
+            save_share
         ])
         .run(tauri::generate_context!())
         .expect("error while running shadow notes");
+}
+
+/// Android's background sync (see SyncWorker.kt): one sync with every paired
+/// device it can reach. Returns how many it reached, or -1 if sync couldn't run.
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_app_shadow_notepad_SyncNative_syncOnce(_env: *mut std::ffi::c_void, _this: *mut std::ffi::c_void) -> i32 {
+    let (Some(root), Some(data)) = (std::env::var_os("SHADOW_DIR"), std::env::var_os("SHADOW_DATA")) else { return -1 };
+    match std::panic::catch_unwind(|| sync::sync_once(PathBuf::from(root), PathBuf::from(data).join("sync"))) {
+        Ok(Ok(n)) => n as i32,
+        _ => -1,
+    }
 }
