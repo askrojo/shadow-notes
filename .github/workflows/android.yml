@@ -123,6 +123,16 @@ jobs:
           mkdir -p ../out && cp "$apk" ../out/shadow-notes.apk
           ls -l ../out
 
+      # Pull requests: the APK also as text in the log, so it can be fetched where
+      # artifact downloads aren't reachable (and checked against the hash).
+      - name: APK as text
+        if: github.event_name == 'pull_request'
+        run: |
+          sha256sum ../out/shadow-notes.apk
+          echo "----- APK BASE64 BEGIN -----"
+          base64 -w 4000 ../out/shadow-notes.apk
+          echo "----- APK BASE64 END -----"
+
       - uses: actions/upload-artifact@v4
         with:
           name: shadow-notes-android
