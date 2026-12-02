@@ -15,6 +15,8 @@ failed=0
 shot() {
   adb exec-out screencap -p > "$shots/$1.png"
   # What is on screen, as text (the WebView's page is in it too), for the log.
+  # (It can't while something on screen is animating; then the list is empty.)
+  adb shell rm -f /sdcard/ui.xml
   adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 && adb exec-out cat /sdcard/ui.xml > "$shots/$1.xml"
   echo "-- on screen ($1):"
   grep -oE '(text|content-desc)="[^"]+"' "$shots/$1.xml" 2>/dev/null | sed -E 's/^[a-z-]+="(.*)"$/   \1/' | head -n 40
@@ -39,7 +41,13 @@ adb shell am force-stop "$pkg"
 adb shell am start -W -n "$pkg/.AccessActivity"
 sleep 25
 shot 2-app-open
-grep -qiE 'shadow|Inbox|note' "$shots/2-app-open.xml" || fail "the app's page did not show (blank screen?)"
+# A blank WebView is one or two flat colours; the app's page has many more.
+im=$(command -v magick || command -v convert || true)
+if [ -n "$im" ]; then
+  colours=$("$im" "$shots/2-app-open.png" -format %k info:)
+  echo "colours on screen: $colours"
+  [ "$colours" -gt 50 ] || fail "the app's page did not show (blank screen?)"
+fi
 alive || fail "the app is not running after start"
 adb shell dumpsys activity activities | grep -q "$pkg/.MainActivity" || fail "MainActivity did not open"
 adb shell ls -la "$root" || fail "no Shadow folder in Documents"
