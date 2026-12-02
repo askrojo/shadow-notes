@@ -245,15 +245,30 @@ impl Vault {
         write_atomic(&slot.join(path.file_name().unwrap()), content)
     }
 
+    /// The `.trash` folder. If it is a link or junction (an agent, a sync tool or an
+    /// unpacked archive could leave one), it is refused: notes moved there would
+    /// leave the notes folder, and deleting from the trash would delete whatever it
+    /// points at.
+    pub(crate) fn trash_root(&self) -> Result<PathBuf> {
+        let dir = self.root.join(TRASH);
+        match fs::symlink_metadata(&dir) {
+            Ok(m) if !m.file_type().is_dir() => Err(format!(
+                "the {TRASH} item in the notes folder is not a normal folder; move it away so the Trash can work"
+            )),
+            _ => Ok(dir),
+        }
+    }
+
     /// A new, empty `.trash/<milliseconds>` folder.
     pub(crate) fn trash_slot(&self) -> Result<PathBuf> {
+        let trash = self.trash_root()?;
         let mut stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_millis())
             .unwrap_or(0);
         loop {
-            let slot = self.root.join(TRASH).join(stamp.to_string());
-            fs::create_dir_all(self.root.join(TRASH)).map_err(err)?;
+            let slot = trash.join(stamp.to_string());
+            fs::create_dir_all(&trash).map_err(err)?;
             match fs::create_dir(&slot) {
                 Ok(()) => return Ok(slot),
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => stamp += 1,
@@ -420,23 +435,30 @@ impl Vault {
 
     /// Everything in the trash, newest first.
     pub fn trash(&self) -> Result<Vec<Trashed>> {
-        let dir = self.root.join(TRASH);
         let mut out = Vec::new();
+        let Ok(dir) = self.trash_root() else { return Ok(out) };
         let Ok(items) = fs::read_dir(&dir) else { return Ok(out) };
         for item in items.flatten() {
             let name = item.file_name().to_string_lossy().into_owned();
             let path = item.path();
+            // Links are never listed (nor restored or deleted through): they could
+            // point at anything on the computer. Emptying the trash removes them.
+            let Ok(ft) = item.file_type() else { continue };
+            if ft.is_symlink() || name.starts_with('.') {
+                continue;
+            }
             match name.parse::<u64>() {
                 // Current layout: .trash/<millis>/<name>, plus .from holding its old folder.
-                Ok(stamp) if path.is_dir() => {
+                Ok(stamp) if ft.is_dir() => {
                     let parent = fs::read_to_string(path.join(FROM)).unwrap_or_default();
                     for inner in fs::read_dir(&path).map_err(err)?.flatten() {
                         let n = inner.file_name().to_string_lossy().into_owned();
-                        if n.starts_with('.') {
+                        let Ok(ift) = inner.file_type() else { continue };
+                        if n.starts_with('.') || ift.is_symlink() {
                             continue;
                         }
                         let orig = if parent.trim().is_empty() { n.clone() } else { format!("{}/{n}", parent.trim()) };
-                        out.push(Trashed::new(format!("{name}/{n}"), orig, inner.path().is_dir(), stamp));
+                        out.push(Trashed::new(format!("{name}/{n}"), orig, ift.is_dir(), stamp));
                     }
                 }
                 // Older layout: .trash/<millis> <name>
@@ -445,7 +467,7 @@ impl Vault {
                         Some((n, rest)) if n.parse::<u64>().is_ok() => (n.parse().unwrap(), rest.to_string()),
                         _ => (0, name.clone()),
                     };
-                    out.push(Trashed::new(name, orig, path.is_dir(), stamp));
+                    out.push(Trashed::new(name, orig, ft.is_dir(), stamp));
                 }
             }
         }
@@ -453,20 +475,28 @@ impl Vault {
         Ok(out)
     }
 
+    /// A trash item's path on disk. Every folder on the way to it must be a real
+    /// folder inside the trash, not a link, so restoring or deleting it can only
+    /// ever move or delete something that is in the trash. The item itself may be a
+    /// link: moving or deleting a link moves or deletes only the link.
     fn resolve_trash(&self, id: &str) -> Result<PathBuf> {
-        let mut out = self.root.join(TRASH);
+        let missing = || format!("not in the trash: {id}");
+        let mut out = self.trash_root()?;
         let mut parts = 0;
         for comp in Path::new(id).components() {
             match comp {
                 Component::Normal(p) if !p.to_string_lossy().contains(':') && !p.to_string_lossy().starts_with('.') => {
+                    if !fs::symlink_metadata(&out).map(|m| m.is_dir()).unwrap_or(false) {
+                        return Err(missing());
+                    }
                     out.push(p);
                     parts += 1;
                 }
-                _ => return Err(format!("not in the trash: {id}")),
+                _ => return Err(missing()),
             }
         }
-        if parts == 0 || !out.exists() {
-            return Err(format!("not in the trash: {id}"));
+        if parts == 0 || fs::symlink_metadata(&out).is_err() {
+            return Err(missing());
         }
         Ok(out)
     }
@@ -477,6 +507,11 @@ impl Vault {
         let from = self.resolve_trash(id)?;
         let item = self.trash()?.into_iter().find(|t| t.id == id).ok_or(format!("not in the trash: {id}"))?;
         let target = self.resolve(&item.original)?;
+        // An item whose old place is the notes folder itself (a hand-made ".from"
+        // or name) would otherwise be put next to the notes folder, outside it.
+        if target == self.root {
+            return Err(format!("cannot restore {id}: it has no name"));
+        }
         let dir = target.parent().unwrap().to_path_buf();
         fs::create_dir_all(&dir).map_err(err)?;
         let name = target.file_name().unwrap().to_string_lossy().into_owned();
@@ -500,7 +535,7 @@ impl Vault {
     /// Deletes one trashed item for good.
     pub fn delete_forever(&self, id: &str) -> Result<()> {
         let p = self.resolve_trash(id)?;
-        if p.is_dir() { fs::remove_dir_all(&p) } else { fs::remove_file(&p) }.map_err(err)?;
+        remove_entry(&p)?;
         // Its attachments go with it once nothing else is left in its slot.
         if let Some(slot) = p.parent().filter(|s| s.parent() == Some(&self.root.join(TRASH))) {
             let visible = fs::read_dir(slot)
@@ -516,8 +551,8 @@ impl Vault {
 
     pub fn empty_trash(&self) -> Result<()> {
         let dir = self.root.join(TRASH);
-        if dir.exists() {
-            fs::remove_dir_all(&dir).map_err(err)?;
+        if fs::symlink_metadata(&dir).is_ok() {
+            remove_entry(&dir)?;
         }
         Ok(())
     }
@@ -532,7 +567,9 @@ impl Vault {
                 if item.file_name() == FROM {
                     continue;
                 }
-                if !(p.is_dir() && prune(&p) && fs::remove_dir(&p).is_ok()) {
+                // Only real folders are looked into; a link is never followed.
+                let real_dir = item.file_type().map(|t| t.is_dir()).unwrap_or(false);
+                if !(real_dir && prune(&p) && fs::remove_dir(&p).is_ok()) {
                     empty = false;
                 }
             }
@@ -541,7 +578,9 @@ impl Vault {
             }
             empty
         }
-        prune(&self.root.join(TRASH));
+        if let Ok(trash) = self.trash_root() {
+            prune(&trash);
+        }
     }
 }
 
@@ -561,6 +600,20 @@ impl Trashed {
     fn new(id: String, original: String, is_dir: bool, deleted_at: u64) -> Self {
         let kind = if is_dir { Kind::Folder } else { Kind::Note };
         Self { id, original, kind, deleted_at }
+    }
+}
+
+/// Deletes a file, or a folder with everything in it. A link or junction is removed
+/// itself, and what it points at is left alone.
+fn remove_entry(path: &Path) -> Result<()> {
+    let ft = fs::symlink_metadata(path).map_err(err)?.file_type();
+    if ft.is_symlink() {
+        // On Windows a link to a folder, and a junction, are removed like folders.
+        fs::remove_file(path).or_else(|_| fs::remove_dir(path)).map_err(err)
+    } else if ft.is_dir() {
+        fs::remove_dir_all(path).map_err(err)
+    } else {
+        fs::remove_file(path).map_err(err)
     }
 }
 
@@ -973,6 +1026,64 @@ mod tests {
         v.write_note("real.md", "real", None).unwrap();
         symlink(v.root().join("real.md"), v.root().join("same.md")).unwrap();
         assert_eq!(v.read_note("same.md").unwrap(), "real");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_trash_never_reaches_through_links() {
+        use std::os::unix::fs::symlink;
+        let (d, v) = vault();
+        let outside = d.path().join("outside");
+        fs::create_dir_all(outside.join("Docs/empty")).unwrap();
+        fs::write(outside.join("Docs/keep.txt"), "keep").unwrap();
+        fs::write(outside.join(".from"), "").unwrap();
+
+        // A slot in the trash that is a link to a folder elsewhere.
+        fs::create_dir_all(v.root().join(".trash")).unwrap();
+        symlink(&outside, v.root().join(".trash/123")).unwrap();
+        assert!(v.trash().unwrap().is_empty(), "links in the trash are not listed");
+        assert!(v.delete_forever("123/Docs").is_err());
+        assert!(v.restore("123/Docs").is_err());
+        // Pruning after a normal restore does not wander into the link.
+        v.write_note("a.md", "a", None).unwrap();
+        v.delete("a.md").unwrap();
+        let id = v.trash().unwrap()[0].id.clone();
+        v.restore(&id).unwrap();
+        assert!(outside.join("Docs/empty").is_dir(), "empty folders outside are kept");
+        assert!(outside.join(".from").exists());
+        assert_eq!(fs::read_to_string(outside.join("Docs/keep.txt")).unwrap(), "keep");
+        // Deleting the link itself removes only the link.
+        v.delete_forever("123").unwrap();
+        assert!(fs::symlink_metadata(v.root().join(".trash/123")).is_err());
+        assert_eq!(fs::read_to_string(outside.join("Docs/keep.txt")).unwrap(), "keep");
+
+        // The whole trash folder replaced by a link.
+        v.empty_trash().unwrap();
+        symlink(&outside, v.root().join(".trash")).unwrap();
+        v.write_note("b.md", "b", None).unwrap();
+        assert!(v.delete("b.md").is_err(), "nothing is moved out through the link");
+        assert!(v.root().join("b.md").exists());
+        assert!(v.trash_copy("b.md", "copy").is_err());
+        assert!(v.trash().unwrap().is_empty());
+        assert!(v.delete_forever("Docs").is_err());
+        v.empty_trash().unwrap();
+        assert!(fs::symlink_metadata(v.root().join(".trash")).is_err(), "the link is gone");
+        assert_eq!(fs::read_to_string(outside.join("Docs/keep.txt")).unwrap(), "keep");
+        // And the trash works again afterwards.
+        v.delete("b.md").unwrap();
+        assert_eq!(v.trash().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_trash_item_with_no_old_place_is_not_restored_outside() {
+        let (d, v) = vault();
+        fs::create_dir_all(v.root().join(".trash")).unwrap();
+        fs::write(v.root().join(".trash/5 ."), "x").unwrap();
+        let items = v.trash().unwrap();
+        let odd = items.iter().find(|t| t.id == "5 .").expect("listed");
+        assert!(v.restore(&odd.id).is_err());
+        let siblings: Vec<_> = fs::read_dir(d.path()).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert_eq!(siblings.len(), 1, "nothing was put next to the notes folder: {siblings:?}");
     }
 
     #[test]

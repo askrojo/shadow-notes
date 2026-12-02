@@ -123,15 +123,15 @@ fn find_attachment(v: State<Vault>, note: String, target: String) -> Result<Opti
     attachments::find(&v, &note, &target)
 }
 
-/// Opens an attached file in its usual app. Files that would run a program are
-/// shown in File Explorer instead.
+/// Opens an attached file in its usual app. Only known safe kinds (pictures,
+/// media, PDFs, documents) are opened; anything else is shown in File Explorer.
 #[tauri::command(async)]
 fn open_attachment(app: tauri::AppHandle, v: State<Vault>, rel: String, reveal: bool) -> Result<()> {
     let path = v.resolve(&rel)?;
     if !std::fs::symlink_metadata(&path).map(|m| m.is_file()).unwrap_or(false) {
         return Err(format!("not found: {rel}"));
     }
-    if reveal || attachments::is_runnable(&path) {
+    if reveal || !attachments::opens_safely(&path) {
         return app.opener().reveal_item_in_dir(&path).map_err(|e| e.to_string());
     }
     app.opener().open_path(path.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
@@ -161,9 +161,13 @@ fn check_update(app: tauri::AppHandle) -> Result<update::Update> {
 }
 
 /// Downloads the newer version's installer, starts it and closes the app; the
-/// installer upgrades it in place and opens it again.
+/// installer upgrades it in place and opens it again. Where the installer comes
+/// from is asked of GitHub again here, never taken from the page, so nothing in
+/// the window can make the app download and run another program.
 #[tauri::command(async)]
-fn install_update(app: tauri::AppHandle, url: String) -> Result<()> {
+fn install_update(app: tauri::AppHandle) -> Result<()> {
+    let found = update::check(&app.package_info().version.to_string())?;
+    let url = found.url.filter(|_| found.available).ok_or("there is no newer version to install")?;
     let installer = update::download(&url)?;
     update::run(&installer)?;
     app.exit(0);
@@ -259,7 +263,10 @@ fn allow_navigation(webview: &Webview<Wry>, url: &Url) -> bool {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_opener::init())
+        // The plugin's page script would open any `target="_blank"` link on a plain
+        // click, links in notes included. Links open only through openLink() in
+        // vault.ts (Ctrl+click or the link bar), which checks them first.
+        .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
         .plugin(
             tauri::plugin::Builder::<Wry>::new("navigation-guard")
                 .on_navigation(allow_navigation)

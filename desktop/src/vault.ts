@@ -39,6 +39,8 @@ export type Found = {
   size: number;
   /** Found by file name because the link no longer pointed at it. */
   moved: boolean;
+  /** A real PDF (checked by its content), which may be shown inside the note. */
+  pdf?: boolean;
 };
 
 /** What a link card shows. `image` is a data: URL or empty. */
@@ -91,7 +93,7 @@ export interface Vault {
   /** Asks GitHub whether a newer version has been released. */
   checkUpdate(): Promise<Update>;
   /** Downloads and starts the installer from `url`; the app closes and reopens upgraded. */
-  installUpdate(url: string): Promise<void>;
+  installUpdate(): Promise<void>;
   /** Copies a file into Attachments/<year>-<month>/ and returns its path in the notes folder. */
   saveAttachment(name: string, bytes: Uint8Array): Promise<string>;
   /** Saves a picture on the system clipboard as `name`; null when there is none. */
@@ -140,7 +142,7 @@ const tauriVault: Vault = {
   emptyTrash: () => invoke('empty_trash'),
   discard: (path) => invoke('discard_entry', { path }),
   checkUpdate: () => invoke('check_update'),
-  installUpdate: (url) => invoke('install_update', { url }),
+  installUpdate: () => invoke('install_update'),
   saveAttachment: (name, bytes) => invoke('save_attachment', bytes, { headers: { 'x-file-name': encodeURIComponent(name) } }),
   pasteImage: (name) => invoke('paste_image', { name }),
   findAttachment: (note, target) => invoke('find_attachment', { note, target }),
@@ -357,9 +359,9 @@ export function memoryVault(seed: Record<string, string> = {}): Vault & { agent:
     findAttachment: async (note, target) => {
       const rel = joinLink(parentOf(note), target);
       const hit = rel && blobs.get(rel);
-      if (rel && hit) return { path: hit.url, rel, size: hit.size, moved: false };
+      if (rel && hit) return { path: hit.url, rel, size: hit.size, moved: false, pdf: /\.pdf$/i.test(rel) };
       const name = decodeTarget(target).split('/').pop() ?? '';
-      for (const [p, b] of blobs) if (p.split('/').pop() === name) return { path: b.url, rel: p, size: b.size, moved: true };
+      for (const [p, b] of blobs) if (p.split('/').pop() === name) return { path: b.url, rel: p, size: b.size, moved: true, pdf: /\.pdf$/i.test(p) };
       return null;
     },
     fileUrl: (found) => found.path,
@@ -531,10 +533,31 @@ export function safeLink(href: string): string | null {
   } catch {
     return null;
   }
-  if (url.protocol === 'mailto:') return url.href;
-  if ((url.protocol === 'https:' || url.protocol === 'http:') && url.hostname) return url.href;
-  return null;
+  if (url.protocol === 'mailto:') {
+    // Some mail apps also take fields such as attach= that pick up files from the
+    // computer; only the usual fields are kept.
+    const fields = url.search
+      .slice(1)
+      .split('&')
+      .filter((pair) => {
+        try {
+          return MAIL_FIELDS.has(decodeURIComponent(pair.split('=')[0]).toLowerCase());
+        } catch {
+          return false;
+        }
+      });
+    url.search = fields.length ? `?${fields.join('&')}` : '';
+  } else if (!(url.protocol === 'https:' || url.protocol === 'http:') || !HOST.test(url.hostname)) {
+    return null;
+  }
+  // Characters a link may not hold as they are (RFC 3986). A quote in particular
+  // could end the link early where Windows hands it to the browser or mail app.
+  return url.href.replace(/["<>\\^`{|}]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 }
+
+const MAIL_FIELDS = new Set(['to', 'cc', 'bcc', 'subject', 'body']);
+/** A host name or an IP address, as the URL parser leaves it (lower case, punycode). */
+const HOST = /^(?:[a-z0-9_-]+\.)*[a-z0-9_-]+\.?$|^\[[0-9a-f:.]+\]$/i;
 
 /** Opens a web or mail link in the default browser or mail app. Anything else is ignored. */
 export async function openLink(href: string): Promise<void> {

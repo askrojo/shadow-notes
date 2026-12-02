@@ -385,8 +385,10 @@ fn percent_decode(s: &str) -> String {
 }
 
 /// Files that would run a program: never downloaded, saved as a link instead.
+/// Also anything that isn't a known safe kind of file (a script for an installed
+/// language, for example), since a page chooses the name.
 fn runnable(name: &str) -> bool {
-    attachments::is_runnable(Path::new(name))
+    !attachments::opens_safely(Path::new(name))
 }
 
 /// Links worth downloading rather than showing as a link card.
@@ -506,13 +508,21 @@ fn media_for(
                     Some(u) => file_name(u.as_str(), &mime, kind, &item.alt),
                     None => file_name("", &mime, kind, &item.alt),
                 };
-                Ok((bytes, mime, name))
+                // The page picks the type and the alt text, so it could name its
+                // "picture" invoice.hta; a program is never saved.
+                if runnable(&name) {
+                    Err(format!("\"{name}\" isn't a kind of file shadow notes saves"))
+                } else {
+                    Ok((bytes, mime, name))
+                }
             }
             _ => Err(format!("The {what} was too big to save")),
         },
         (None, Some(u)) => {
             let guess = file_name(u.as_str(), "", kind, &item.alt);
-            if runnable(&guess) {
+            // Only a guess until the file's type is known: a page address such as
+            // chart.php may well be a picture. Programs are not even downloaded.
+            if attachments::is_runnable(Path::new(&guess)) {
                 Err(format!("\"{guess}\" is a program, so only its link was saved"))
             } else {
                 fetch(u, page).and_then(|f| {
@@ -521,7 +531,7 @@ fn media_for(
                     }
                     let name = file_name(&f.url, &f.mime, kind, &item.alt);
                     if runnable(&name) {
-                        return Err(format!("\"{name}\" is a program, so only its link was saved"));
+                        return Err(format!("\"{name}\" isn't a kind of file shadow notes saves, so only its link was saved"));
                     }
                     Ok((f.bytes, f.mime, name))
                 })
@@ -540,6 +550,11 @@ fn media_for(
             }
             match attachments::save(v, &name, &bytes) {
                 Ok(rel) => {
+                    // Windows then treats it like any other download (SmartScreen,
+                    // Protected View in Office).
+                    if let Ok(path) = v.resolve(&rel) {
+                        attachments::mark_from_web(&path, item.src.trim(), page);
+                    }
                     fresh.push(bytes);
                     let link = attachments::link_to(note_dir, &rel);
                     Some(media_line(kind, &item.alt, &link, rel.rsplit('/').next().unwrap_or(&name)))
@@ -933,6 +948,24 @@ mod tests {
         let again = Item { kind: "image".into(), data: Some(format!("data:image/png;base64,{}", b64(&png()))), mime: "image/png".into(), ..Default::default() };
         let b = save_to_note(&v, &Save { url: s.url.clone(), title: "P".into(), items: vec![again] }, &web).unwrap();
         assert_eq!((b.added, b.skipped), (0, 1));
+
+        // A "picture" the page made up as a program is not saved, whatever its alt text says.
+        let program = Item {
+            kind: "image".into(),
+            src: "blob:https://example.com/1".into(),
+            alt: "invoice.hta".into(),
+            data: Some(format!("data:application/hta;base64,{}", b64(b"<script>evil</script>"))),
+            mime: "application/hta".into(),
+            ..Default::default()
+        };
+        let p = save_to_note(&v, &Save { url: s.url.clone(), title: "P".into(), items: vec![program] }, &web).unwrap();
+        assert_eq!(p.added, 0);
+        assert!(p.warnings.iter().any(|w| w.contains("invoice.hta")), "{:?}", p.warnings);
+        let mut files = Vec::new();
+        for month in fs::read_dir(v.root().join("Attachments")).unwrap().flatten() {
+            files.extend(fs::read_dir(month.path()).unwrap().flatten().map(|f| f.file_name().to_string_lossy().into_owned()));
+        }
+        assert!(!files.iter().any(|f| f.ends_with(".hta")), "{files:?}");
 
         // A GIF and a video file are downloaded; a blocked picture keeps its link.
         let c = save_to_note(

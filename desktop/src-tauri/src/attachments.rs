@@ -36,8 +36,56 @@ const RUNNABLE: &[&str] = &[
 ];
 
 pub fn is_runnable(path: &Path) -> bool {
-    let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
-    RUNNABLE.contains(&ext.as_str())
+    RUNNABLE.contains(&ext_of(path).as_str())
+}
+
+/// Kinds of file the app opens in their usual app, and the only kinds it saves
+/// from the browser extension. Anything else (a script for an installed language,
+/// a .theme or .rdp file, an unknown type) is only shown in File Explorer: a list of
+/// what is safe can't miss a new kind of program the way a list of programs can.
+const OPENABLE: &[&str] = &[
+    "png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "avif", "ico", "heic", "tif", "tiff",
+    "mp4", "webm", "mov", "m4v", "ogv", "mkv", "avi",
+    "mp3", "m4a", "wav", "ogg", "oga", "flac", "aac", "opus",
+    "pdf", "txt", "md", "csv", "rtf", "epub", "zip",
+    "docx", "doc", "xlsx", "xls", "pptx", "ppt", "odt", "ods", "odp",
+];
+
+pub fn opens_safely(path: &Path) -> bool {
+    OPENABLE.contains(&ext_of(path).as_str())
+}
+
+fn ext_of(path: &Path) -> String {
+    path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default()
+}
+
+/// True if the file really is a PDF (starts with `%PDF-`). Only those are shown in
+/// the viewer inside a note: the window's file server decides a file's type by
+/// looking at what is in it, so a web page saved as "x.pdf" would run as a page.
+pub fn is_pdf(path: &Path) -> bool {
+    use std::io::Read;
+    let mut head = [0u8; 5];
+    fs::File::open(path).and_then(|mut f| f.read_exact(&mut head)).is_ok() && &head == b"%PDF-"
+}
+
+/// Marks a file saved from the web as downloaded from the internet (the
+/// `Zone.Identifier` stream browsers write), so Windows warns before it runs
+/// anything in it and Office opens it in Protected View. Nothing on other systems.
+pub fn mark_from_web(path: &Path, src: &str, page: &str) {
+    if !cfg!(windows) {
+        return;
+    }
+    let web = |u: &str| u.starts_with("https://") || u.starts_with("http://");
+    let mut zone = String::from("[ZoneTransfer]\r\nZoneId=3\r\n");
+    if web(page) {
+        zone.push_str(&format!("ReferrerUrl={}\r\n", page.replace(['\r', '\n'], "")));
+    }
+    if web(src) {
+        zone.push_str(&format!("HostUrl={}\r\n", src.replace(['\r', '\n'], "")));
+    }
+    let mut stream = path.as_os_str().to_owned();
+    stream.push(":Zone.Identifier");
+    let _ = fs::write(stream, zone);
 }
 
 /// Year and month (UTC) for a time in seconds since 1970.
@@ -119,6 +167,8 @@ pub struct Found {
     pub size: u64,
     /// Found by its file name because the link no longer pointed at it.
     pub moved: bool,
+    /// A real PDF, which may be shown inside the note.
+    pub pdf: bool,
 }
 
 /// The text of a link target as a path: without `<>`, with `%20` and the like decoded.
@@ -211,7 +261,8 @@ pub fn find(v: &Vault, note: &str, target: &str) -> Result<Option<Found>> {
         if let Ok(path) = v.resolve(&rel) {
             if let Ok(meta) = fs::metadata(&path) {
                 if meta.is_file() {
-                    return Ok(Some(Found { path: path.to_string_lossy().into_owned(), rel, size: meta.len(), moved: false }));
+                    let pdf = is_pdf(&path);
+                    return Ok(Some(Found { path: path.to_string_lossy().into_owned(), rel, size: meta.len(), moved: false, pdf }));
                 }
             }
         }
@@ -223,7 +274,7 @@ pub fn find(v: &Vault, note: &str, target: &str) -> Result<Option<Found>> {
     }
     Ok(find_by_name(v, &name).map(|path| {
         let size = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-        Found { rel: v.rel_of(&path), path: path.to_string_lossy().into_owned(), size, moved: true }
+        Found { rel: v.rel_of(&path), path: path.to_string_lossy().into_owned(), size, moved: true, pdf: is_pdf(&path) }
     }))
 }
 
@@ -421,7 +472,8 @@ pub fn stash(v: &Vault, abs: &Path, slot: &Path) {
 /// were (unless something new has taken that name).
 pub fn unstash(v: &Vault, slot: &Path) {
     let base = slot.join(TRASHED_ATTACHMENTS);
-    if !base.is_dir() {
+    // A link here could bring files in from anywhere on the computer.
+    if !fs::symlink_metadata(&base).map(|m| m.is_dir()).unwrap_or(false) {
         return;
     }
     fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -586,5 +638,19 @@ mod tests {
         assert!(is_runnable(Path::new("a/Setup.EXE")));
         assert!(is_runnable(Path::new("x.lnk")));
         assert!(!is_runnable(Path::new("deck.pdf")));
+        assert!(opens_safely(Path::new("deck.PDF")));
+        for odd in ["x.py", "x.pyw", "x.pl", "x.rb", "x.theme", "x.rdp", "x.searchConnector-ms", "x.html", "x.exe", "noext"] {
+            assert!(!opens_safely(Path::new(odd)), "{odd}");
+        }
+    }
+
+    #[test]
+    fn only_real_pdfs_count_as_pdf() {
+        let d = tempfile::tempdir().unwrap();
+        fs::write(d.path().join("real.pdf"), b"%PDF-1.7\n...").unwrap();
+        fs::write(d.path().join("fake.pdf"), b"<script>alert(1)</script>").unwrap();
+        assert!(is_pdf(&d.path().join("real.pdf")));
+        assert!(!is_pdf(&d.path().join("fake.pdf")));
+        assert!(!is_pdf(&d.path().join("missing.pdf")));
     }
 }

@@ -81,9 +81,28 @@ pub fn is_newer(a: &str, b: &str) -> bool {
     matches!((parse(a), parse(b)), (Some(a), Some(b)) if a > b)
 }
 
+/// True for this repository's release installer, checked on the address as a
+/// browser would read it (so `..`, `%2e%2e` or a query can't point it elsewhere).
+pub fn is_installer_url(raw: &str) -> bool {
+    let Ok(url) = url::Url::parse(raw) else { return false };
+    let path = url.path();
+    url.as_str() == raw
+        && url.scheme() == "https"
+        && url.host_str() == Some("github.com")
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.query().is_none()
+        && url.fragment().is_none()
+        && path.starts_with(&DOWNLOADS["https://github.com".len()..])
+        && path.ends_with(&format!("/{ASSET}"))
+        // Exactly <downloads>/<tag>/<asset>.
+        && path[DOWNLOADS.len() - "https://github.com".len()..].split('/').count() == 2
+}
+
 /// Downloads the installer at `url` into a temporary folder and returns its path.
 pub fn download(url: &str) -> Result<PathBuf, String> {
-    if !url.starts_with(DOWNLOADS) || !url.ends_with(ASSET) {
+    if !is_installer_url(url) {
         return Err("that is not a shadow notes installer".into());
     }
     let response = agent(300).get(url).call().map_err(|e| format!("The download failed ({e})"))?;
@@ -122,7 +141,23 @@ pub fn run(installer: &PathBuf) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::is_newer;
+    use super::{is_installer_url, is_newer};
+
+    #[test]
+    fn only_this_repositorys_installer_is_downloaded() {
+        assert!(is_installer_url("https://github.com/askrojo/shadow-notes/releases/download/v1.2.0/shadow-notes-setup.exe"));
+        for bad in [
+            "https://github.com/askrojo/shadow-notes/releases/download/../../../evil/repo/releases/download/v1/shadow-notes-setup.exe",
+            "https://github.com/askrojo/shadow-notes/releases/download/%2e%2e/%2e%2e/%2e%2e/evil/x/releases/download/v1/shadow-notes-setup.exe",
+            "https://github.com/askrojo/shadow-notes/releases/download/v1/x/shadow-notes-setup.exe",
+            "https://github.com/askrojo/shadow-notes/releases/download/v1/shadow-notes-setup.exe?x=1",
+            "https://github.com.evil.com/askrojo/shadow-notes/releases/download/v1/shadow-notes-setup.exe",
+            "https://user@github.com/askrojo/shadow-notes/releases/download/v1/shadow-notes-setup.exe",
+            "http://github.com/askrojo/shadow-notes/releases/download/v1/shadow-notes-setup.exe",
+        ] {
+            assert!(!is_installer_url(bad), "{bad}");
+        }
+    }
 
     #[test]
     fn compares_versions() {

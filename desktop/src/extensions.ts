@@ -87,7 +87,13 @@ export function noteExtensions(placeholder = 'Start writing…', notePath: () =>
       addStorage() {
         return { markdown: { serialize: linkMarkdown, parse: {} } };
       },
-    }).configure({ openOnClick: false, autolink: true, linkOnPaste: true }),
+    }).configure({
+      openOnClick: false,
+      autolink: true,
+      linkOnPaste: true,
+      // No target: a link in a note is never a live link in the window.
+      HTMLAttributes: { target: null, rel: 'noopener noreferrer nofollow' },
+    }),
     MarkdownText,
     LineBreak,
     RawBlock,
