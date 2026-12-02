@@ -168,6 +168,9 @@ m2() {
 
   # 2. The instrumented tests: the picker (UiAutomator), the contract suite through
   # JNI on the granted folder, and the insets with screenshots.
+  # A fresh install (M0 leaves the release-signed app, which the debug one can't replace).
+  adb uninstall "$pkg" > /dev/null 2>&1
+  adb uninstall "$pkg.test" > /dev/null 2>&1
   adb logcat -c
   if run connected-test bash -c "cd '$android' && ./gradlew :app:connectedDebugAndroidTest -x rustBuildUniversalDebug -Pandroid.testInstrumentationRunnerArguments.device=$label"; then
     pass "./gradlew :app:connectedDebugAndroidTest"
