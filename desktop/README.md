@@ -64,7 +64,7 @@ text, or right-click a picture, GIF, video or link, and choose **Save to Shadow*
 
 ## On Android
 
-- Notes live in `Documents/Shadow` on the phone, as the same plain files. The first start asks once for Android's "All files access" so other apps (and sync tools) can reach them.
+- Notes live in a folder the person picks with Android's folder picker (Documents/Shadow is suggested), as the same plain files. The app doesn't ask for "All files access". Android 11 or newer. (The picker arrives in plan milestone M2/M3; until then the phone build can't reach the folder.)
 - **Share to shadow notes** from any app: text and links go into a note in `Inbox`; more highlights from the same page join the same note. Pictures, videos and audio are copied into `Attachments`.
 - The sidebar becomes a drawer; Back closes it (or a dialog) first.
 - Link preview cards are off by default on the phone (Settings turns them on).
@@ -123,11 +123,13 @@ screenshots are artifacts on the run).
 
 ### Android
 
-Needs Java 17 or newer, the Android SDK and NDK, and the Rust Android targets
-(`rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android`).
+Needs Java 17 or newer, the Android SDK, NDK 30.0.16248370 (pinned in
+`app/build.gradle.kts`), and the Rust Android targets. Rust is pinned to 1.100.1 by
+`rust-toolchain.toml`; the Tauri CLI and plugins are pinned to exact versions.
 
 ```sh
-export NDK_HOME=$ANDROID_HOME/ndk/<version>
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+export NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370
 npx tauri android dev                 # on a connected phone or emulator
 npx tauri android build --apk         # APK in src-tauri/gen/android/app/build/outputs/apk/
 ```
@@ -137,6 +139,11 @@ our own Kotlin. Release APKs are signed with the key in the repository secrets
 `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and
 `ANDROID_KEY_PASSWORD`. Every update must be signed with the same key, so keep a
 copy of it somewhere safe.
+
+`scripts/verify.sh <milestone>` runs the checks of the Android build plan (host tests,
+the APK build, signing, 16 KB alignment, permissions, and on a device minSdk/targetSdk
+and a first-start screenshot). Results go to `out/<milestone>/` at the repository root.
+The **verify.yml** workflow runs it on an API 36 emulator.
 
 ## Layout
 

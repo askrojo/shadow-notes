@@ -19,12 +19,14 @@ val keystoreFile = System.getenv("ANDROID_KEYSTORE_FILE")?.let { file(it) }?.tak
 
 android {
     compileSdk = 37
+    // Pinned NDK (r30). CI installs exactly this one and points NDK_HOME at it.
+    ndkVersion = "30.0.16248370"
     namespace = "app.shadow.notepad"
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
         applicationId = "app.shadow.notepad"
-        minSdk = 26
-        targetSdk = 37
+        minSdk = 30
+        targetSdk = 36
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
     }

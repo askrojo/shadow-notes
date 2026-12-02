@@ -1,6 +1,6 @@
 [package]
 name = "shadow"
-version = "1.2.0"
+version = "1.3.0"
 description = "Shadow: a local notepad your AI agents can work in"
 edition = "2021"
 
@@ -9,11 +9,11 @@ name = "shadow_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "=2.8.0", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["protocol-asset", "tray-icon"] }
-tauri-plugin-opener = "2"
+tauri = { version = "=2.13.0", features = ["protocol-asset", "tray-icon"] }
+tauri-plugin-opener = "=2.7.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 notify-debouncer-full = "0.8.0"
@@ -37,11 +37,11 @@ base64 = "0.22"
 # Reading a screenshot from the clipboard when the window is not handed it.
 arboard = { version = "3", default-features = false, features = ["image-data"] }
 # Opening the app again while it hides in the tray shows the window instead.
-tauri-plugin-single-instance = "2"
+tauri-plugin-single-instance = "=2.5.5"
 
 [target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
 # Scanning the pairing QR code with the camera.
-tauri-plugin-barcode-scanner = "2"
+tauri-plugin-barcode-scanner = "=2.5.3"
 
 [target.'cfg(windows)'.dependencies]
 # Registering that helper with Chrome, Edge and Brave.

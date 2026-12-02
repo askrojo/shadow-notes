@@ -387,7 +387,7 @@
         <div class="platforms">
           <div class="plat"><div><b>Windows</b><small>Windows 10 and 11</small></div><span class="tag ready">Available</span></div>
           <div class="plat"><div><b>Mac</b><small>Apple silicon and Intel</small></div><span class="tag">Coming later</span></div>
-          <div class="plat"><div><b>Android</b><small>Android 8 and newer</small></div><span class="tag" data-android-tag>Coming soon</span></div>
+          <div class="plat"><div><b>Android</b><small>Android 11 and newer</small></div><span class="tag" data-android-tag>Coming soon</span></div>
         </div>
         <div class="cta">
           <a class="btn btn-primary" href="https://github.com/askrojo/shadow-notes/releases/latest/download/shadow-notes-setup.exe" data-download>
@@ -438,7 +438,7 @@
         var exe = (rel.assets || []).filter(function (a) { return a.name === 'shadow-notes-setup.exe'; })[0];
         var apk = (rel.assets || []).filter(function (a) { return a.name === 'shadow-notes.apk'; })[0];
         var size = exe ? ' · ' + Math.max(1, Math.round(exe.size / 1048576)) + ' MB' : '';
-        var platforms = apk ? 'Windows 10 and 11, Android 8 and newer' : 'Windows 10 and 11';
+        var platforms = apk ? 'Windows 10 and 11, Android 11 and newer' : 'Windows 10 and 11';
         document.querySelectorAll('[data-version]').forEach(function (el) {
           el.textContent = 'Version ' + rel.tag_name.replace(/^v/, '') + size + ' · ' + platforms;
         });
