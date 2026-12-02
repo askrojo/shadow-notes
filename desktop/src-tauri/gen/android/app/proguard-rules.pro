@@ -22,3 +22,9 @@
 # The Rust library calls back into these by name (JNI), and WorkManager creates the worker by name.
 -keep class app.shadow.notepad.SyncNative { *; }
 -keep class app.shadow.notepad.SyncWorker { *; }
+
+# WorkManager's database (Room) and startup are created by reflection; R8's full mode
+# strips their no-argument constructors otherwise (the app then crashes on start).
+-keep class * extends androidx.room.RoomDatabase { <init>(); }
+-keep class androidx.work.impl.** { *; }
+-keep class * implements androidx.startup.Initializer { <init>(); }
