@@ -631,7 +631,10 @@ impl Engine {
                 }
                 self.changed();
                 let result = self.serve(&mut ch, &peer);
-                self.busy.lock().unwrap().remove(&peer.id);
+                // A finished sync freed itself (see Bye); one cut short frees here.
+                if result.is_err() {
+                    self.busy.lock().unwrap().remove(&peer.id);
+                }
                 if let Err(e) = result {
                     eprintln!("shadow notes: sync with {} stopped: {e}", peer.name);
                 }
@@ -895,7 +898,10 @@ impl Engine {
         }
         ch.send(&Req::Finish { base: next.clone() })?;
         let Resp::Ok = ch.recv()? else { return Err("the other device didn't finish".into()) };
-        let _ = ch.send(&Req::Bye);
+        // Wait for the other side to let go, so a sync straight after this one isn't turned away as busy.
+        if ch.send(&Req::Bye).is_ok() {
+            let _ = ch.recv::<Resp>();
+        }
         self.save_base(&peer.id, &next);
         self.remember(&peer.id, None, None, Some(now_ms()));
         Ok(Some(report))
@@ -1012,7 +1018,12 @@ impl Engine {
                     self.remember(&peer.id, None, None, Some(now_ms()));
                     ch.send(&Resp::Ok)?;
                 }
-                Req::Bye => return Ok(()),
+                Req::Bye => {
+                    // Free before answering: the other device may start its next sync at once.
+                    self.busy.lock().unwrap().remove(&peer.id);
+                    let _ = ch.send(&Resp::Ok);
+                    return Ok(());
+                }
             }
         }
     }
