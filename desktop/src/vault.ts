@@ -39,6 +39,8 @@ export type Found = {
   size: number;
   /** Found by file name because the link no longer pointed at it. */
   moved: boolean;
+  /** A real PDF (checked by its content), which may be shown inside the note. */
+  pdf?: boolean;
 };
 
 /** What a link card shows. `image` is a data: URL or empty. */
@@ -357,9 +359,9 @@ export function memoryVault(seed: Record<string, string> = {}): Vault & { agent:
     findAttachment: async (note, target) => {
       const rel = joinLink(parentOf(note), target);
       const hit = rel && blobs.get(rel);
-      if (rel && hit) return { path: hit.url, rel, size: hit.size, moved: false };
+      if (rel && hit) return { path: hit.url, rel, size: hit.size, moved: false, pdf: /\.pdf$/i.test(rel) };
       const name = decodeTarget(target).split('/').pop() ?? '';
-      for (const [p, b] of blobs) if (p.split('/').pop() === name) return { path: b.url, rel: p, size: b.size, moved: true };
+      for (const [p, b] of blobs) if (p.split('/').pop() === name) return { path: b.url, rel: p, size: b.size, moved: true, pdf: /\.pdf$/i.test(p) };
       return null;
     },
     fileUrl: (found) => found.path,

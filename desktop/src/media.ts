@@ -470,7 +470,7 @@ export const FileCard = Node.create({
       row.append(bar);
       const describe = () => {
         if (!found) return;
-        const hint = pdf ? (viewer ? 'click to close' : 'click to read here') : 'click to open';
+        const hint = pdf && found.pdf ? (viewer ? 'click to close' : 'click to read here') : 'click to open';
         meta.textContent = `${ext} · ${size(found.size)} · ${hint}`;
       };
       void vault.findAttachment(notePath(editor), node.attrs.href as string).then(
@@ -486,8 +486,9 @@ export const FileCard = Node.create({
         },
       );
       // A PDF opens right here in the note (with Windows' own PDF viewer); other files in their app.
+      // Only a file that really is a PDF: the frame would run a web page saved as ".pdf".
       const toggleViewer = () => {
-        if (!found) return;
+        if (!found?.pdf) return void openInApp();
         if (viewer) {
           viewer.remove();
           viewer = null;

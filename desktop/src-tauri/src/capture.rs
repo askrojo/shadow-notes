@@ -385,8 +385,10 @@ fn percent_decode(s: &str) -> String {
 }
 
 /// Files that would run a program: never downloaded, saved as a link instead.
+/// Also anything that isn't a known safe kind of file (a script for an installed
+/// language, for example), since a page chooses the name.
 fn runnable(name: &str) -> bool {
-    attachments::is_runnable(Path::new(name))
+    !attachments::opens_safely(Path::new(name))
 }
 
 /// Links worth downloading rather than showing as a link card.
@@ -509,7 +511,7 @@ fn media_for(
                 // The page picks the type and the alt text, so it could name its
                 // "picture" invoice.hta; a program is never saved.
                 if runnable(&name) {
-                    Err(format!("\"{name}\" is a program, so it was not saved"))
+                    Err(format!("\"{name}\" isn't a kind of file shadow notes saves"))
                 } else {
                     Ok((bytes, mime, name))
                 }
@@ -518,7 +520,9 @@ fn media_for(
         },
         (None, Some(u)) => {
             let guess = file_name(u.as_str(), "", kind, &item.alt);
-            if runnable(&guess) {
+            // Only a guess until the file's type is known: a page address such as
+            // chart.php may well be a picture. Programs are not even downloaded.
+            if attachments::is_runnable(Path::new(&guess)) {
                 Err(format!("\"{guess}\" is a program, so only its link was saved"))
             } else {
                 fetch(u, page).and_then(|f| {
@@ -527,7 +531,7 @@ fn media_for(
                     }
                     let name = file_name(&f.url, &f.mime, kind, &item.alt);
                     if runnable(&name) {
-                        return Err(format!("\"{name}\" is a program, so only its link was saved"));
+                        return Err(format!("\"{name}\" isn't a kind of file shadow notes saves, so only its link was saved"));
                     }
                     Ok((f.bytes, f.mime, name))
                 })

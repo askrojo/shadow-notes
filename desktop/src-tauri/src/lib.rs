@@ -123,15 +123,15 @@ fn find_attachment(v: State<Vault>, note: String, target: String) -> Result<Opti
     attachments::find(&v, &note, &target)
 }
 
-/// Opens an attached file in its usual app. Files that would run a program are
-/// shown in File Explorer instead.
+/// Opens an attached file in its usual app. Only known safe kinds (pictures,
+/// media, PDFs, documents) are opened; anything else is shown in File Explorer.
 #[tauri::command(async)]
 fn open_attachment(app: tauri::AppHandle, v: State<Vault>, rel: String, reveal: bool) -> Result<()> {
     let path = v.resolve(&rel)?;
     if !std::fs::symlink_metadata(&path).map(|m| m.is_file()).unwrap_or(false) {
         return Err(format!("not found: {rel}"));
     }
-    if reveal || attachments::is_runnable(&path) {
+    if reveal || !attachments::opens_safely(&path) {
         return app.opener().reveal_item_in_dir(&path).map_err(|e| e.to_string());
     }
     app.opener().open_path(path.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
