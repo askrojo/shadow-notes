@@ -62,6 +62,7 @@ class WebShell(private val activity: ComponentActivity) {
             all
         }
         ViewCompat.requestApplyInsets(view)
+        view.postDelayed({ Log.i(TAG, "page after 10 s: ${view.url} (${view.progress}%)") }, 10_000)
         activity.onBackPressedDispatcher.addCallback(activity, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 val w = web

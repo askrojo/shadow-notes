@@ -557,8 +557,12 @@ pub fn run() {
 fn on_run_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
     #[cfg(target_os = "android")]
     match event {
-        tauri::RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
-        tauri::RunEvent::ActivityRequested { activity_id, .. } => {
+        tauri::RunEvent::ExitRequested { code: None, api, .. } => {
+            eprintln!("shadow notes: the last activity closed; the app keeps running");
+            api.prevent_exit();
+        }
+        tauri::RunEvent::ActivityRequested { activity_id, activity_name } => {
+            eprintln!("shadow notes: new window for activity {activity_id} ({activity_name})");
             let label = format!("main-{activity_id}");
             if let Err(e) = tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::default())
                 .activity_id(activity_id)

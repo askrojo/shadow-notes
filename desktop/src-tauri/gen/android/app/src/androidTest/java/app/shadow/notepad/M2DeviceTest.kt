@@ -135,6 +135,8 @@ class M2DeviceTest {
         assertEquals("primary:Documents/Shadow", android.provider.DocumentsContract.getTreeDocumentId(tree))
         val grant = ctx.contentResolver.persistedUriPermissions.single { it.uri == tree }
         assertTrue("grant is not read+write", grant.isReadPermission && grant.isWritePermission)
+        Thread.sleep(8_000)
+        shot("after-allow")
         Log.i(TAG, "PASS picker: lasting read+write grant to $tree")
     }
 
