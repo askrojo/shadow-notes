@@ -173,7 +173,7 @@ class M2DeviceTest {
         launchApp()
         fun applied(): Boolean {
             val i = WebShell.Last.insets ?: return false
-            return WebShell.Last.applied == "${i.top}px ${i.right}px ${i.bottom}px ${i.left}px ${i.ime}px page"
+            return WebShell.Last.applied?.startsWith("${i.top}px ${i.right}px ${i.bottom}px ${i.left}px ${i.ime}px page |") == true
         }
         if (!waitUntil(40_000) { applied() }) {
             shot("no-insets")

@@ -103,7 +103,8 @@ class WebShell(private val activity: ComponentActivity) {
             "window.dispatchEvent(new Event('shadow-insets'));" +
             "var c=getComputedStyle(document.documentElement);" +
             "return ['top','right','bottom','left','ime'].map(function(k){return c.getPropertyValue('--inset-'+k).trim()}).join(' ')" +
-            "+(document.documentElement.classList.contains('android')?' page':' no-page')})(" +
+            "+(document.documentElement.classList.contains('android')?' page':' no-page')" +
+            "+' | '+document.readyState+' root:'+((document.getElementById('root')||{}).childElementCount)+' err:'+(window.__shadowErr||'none')})(" +
             insets.css() + ")"
         w.post {
             w.evaluateJavascript(js) { applied ->
