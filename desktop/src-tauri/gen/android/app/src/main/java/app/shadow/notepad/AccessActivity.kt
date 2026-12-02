@@ -160,6 +160,14 @@ class AccessActivity : ComponentActivity() {
                 width = (maxDp * resources.displayMetrics.density).toInt()
             }
         }
+        // A phone on its side has about 360dp of height: tighten Welcome so its
+        // buttons fit without scrolling (the page still scrolls if they don't).
+        if (resources.configuration.screenHeightDp < 480) {
+            val dp = resources.displayMetrics.density
+            column.updatePadding(top = (8 * dp).toInt())
+            findViewById<View>(R.id.welcome_logo)?.layoutParams?.let { it.width = (56 * dp).toInt(); it.height = (56 * dp).toInt() }
+            findViewById<View>(R.id.onboard_dots).visibility = View.GONE
+        }
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             v.updatePadding(left = bars.left, top = bars.top, right = bars.right, bottom = bars.bottom)
