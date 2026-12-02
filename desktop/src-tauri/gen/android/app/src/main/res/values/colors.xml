@@ -5,4 +5,10 @@
     <color name="accent">#FFE34234</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+    <!-- Onboarding: secondary text, the soft tiles behind icons, page dots. -->
+    <color name="muted">#FF6B6B68</color>
+    <color name="tile">#FFF3F2EF</color>
+    <color name="logo_tile">#FF1C1C1C</color>
+    <color name="dot">#FFDCDAD5</color>
+    <color name="banner">#FFFDECEA</color>
 </resources>

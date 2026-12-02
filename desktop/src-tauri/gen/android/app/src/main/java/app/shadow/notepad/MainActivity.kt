@@ -27,6 +27,9 @@ class MainActivity : TauriActivity() {
     /** Shares waiting for the page to ask for them (see android.ts). */
     private val shares = ConcurrentLinkedQueue<JSONObject>()
 
+    /** Onboarding's "I use shadow notes on my computer": open pairing once the page asks. */
+    @Volatile private var pairPending = false
+
     // Back is handled by WebShell: it closes the drawer or a dialog first.
     override val handleBackNavigation: Boolean = false
 
@@ -47,6 +50,15 @@ class MainActivity : TauriActivity() {
         SafNative.start(this)
         SyncWorker.schedule(this)
         take(intent)
+        takePair(intent)
+    }
+
+    /** Notes a pairing request from onboarding, and nudges the page to ask for it. */
+    private fun takePair(intent: Intent?) {
+        if (intent?.getBooleanExtra(PAIR, false) != true) return
+        intent.removeExtra(PAIR)
+        pairPending = true
+        web?.evaluateJavascript("window.dispatchEvent(new Event('shadow-share'))", null)
     }
 
     override fun onResume() {
@@ -77,6 +89,7 @@ class MainActivity : TauriActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         take(intent)
+        takePair(intent)
     }
 
     @SuppressLint("RequiresFeature")
@@ -93,7 +106,9 @@ class MainActivity : TauriActivity() {
             if (shell.handle(msg)) return@addWebMessageListener
             if (type == "takeShare") {
                 val share: Any = shares.poll() ?: JSONObject.NULL
-                reply.postMessage(JSONObject().put("type", "share").put("share", share).toString())
+                val pair = pairPending
+                pairPending = false
+                reply.postMessage(JSONObject().put("type", "share").put("share", share).put("pair", pair).toString())
             }
         }
     }
@@ -161,5 +176,10 @@ class MainActivity : TauriActivity() {
         }
     } catch (e: Exception) {
         null
+    }
+
+    companion object {
+        /** Extra from onboarding: open "Pair a device" once Home is up. */
+        const val PAIR = "app.shadow.notepad.PAIR"
     }
 }

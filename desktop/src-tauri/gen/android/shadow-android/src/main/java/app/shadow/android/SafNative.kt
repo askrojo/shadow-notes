@@ -16,6 +16,12 @@ object SafNative {
     @JvmStatic external fun runContract(tree: String, base: String): String
 
     /**
+     * Puts the starter note in the picked folder if it is empty (shadow-core
+     * `starter`). JSON: {"created": name or null} or {"error": ...}.
+     */
+    @JvmStatic external fun starter(tree: String): String
+
+    /**
      * Starts the bridge. Call on the main thread (plan risk C2): that's where the
      * app's class loader is, so Rust can cache the bridge class for its own threads.
      */
