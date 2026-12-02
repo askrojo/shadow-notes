@@ -1443,6 +1443,8 @@ audio.media-player { width: 420px; background: none; }
 /* Smaller, and pinned to the middle: a drawing wider than the card must not slide to one side. */
 .mobile .welcome-stage { position: relative; }
 .mobile .welcome-stage > .sc { position: absolute; left: 50%; top: 50%; width: max-content; transform: translate(-50%, -50%) scale(0.72); }
+@media (max-width: 380px) { .mobile .welcome-stage > .sc { transform: translate(-50%, -50%) scale(0.64); } }
+@media (max-width: 340px) { .mobile .welcome-stage > .sc { transform: translate(-50%, -50%) scale(0.56); } }
 .mobile .welcome-body { padding: 18px 22px 4px; }
 .mobile .search-btn kbd { display: none; }
 .mobile .sync-qr { width: 180px; height: 180px; }
