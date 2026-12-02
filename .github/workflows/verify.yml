@@ -12,18 +12,39 @@ on:
       milestone:
         description: 'Milestones, for example M0 M1'
         type: string
-        default: M0 M1
+        default: M0 M1 M2
 
 permissions:
   contents: read
 
 env:
-  M: ${{ inputs.milestone || 'M0 M1' }}
+  M: ${{ inputs.milestone || 'M0 M1 M2' }}
   NDK_VERSION: 30.0.16248370
 
 jobs:
   verify:
+    # The plan's test devices. The phone runs every milestone's checks; the tablet
+    # and the API 30 phone run the device checks (M2 on), for their screenshots.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - device: phone
+            api: 36
+            profile: pixel_7
+            all: true
+          - device: tablet
+            api: 36
+            profile: pixel_tablet
+            all: false
+          - device: api30
+            api: 30
+            profile: pixel_7
+            all: false
+    name: verify (${{ matrix.device }})
     runs-on: ubuntu-latest
+    env:
+      VERIFY_DEVICE: ${{ matrix.device }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -48,11 +69,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
-          targets: aarch64-linux-android
+          targets: aarch64-linux-android, x86_64-linux-android
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: desktop/src-tauri
-          key: verify
+          key: verify-${{ matrix.device }}
       - name: Libraries the host tests need
         run: sudo apt-get update > /dev/null && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev imagemagick > /dev/null
 
@@ -88,19 +109,26 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      # Phone AVD from the plan: API 36, gesture navigation is the image's default.
+      # The milestones this device runs: all of them on the phone; on the others only
+      # the ones with device checks.
+      - name: Milestones
+        run: |
+          if [ "${{ matrix.all }}" = true ]; then ms="$M"; else ms=$(echo "$M" | tr ' ' '\n' | grep -vxE 'M0|M1' | tr '\n' ' '); fi
+          echo "MS=$ms" >> "$GITHUB_ENV"; echo "Running: $ms"
+      # Gesture navigation is the images' default.
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 36
+          api-level: ${{ matrix.api }}
           target: google_apis
           arch: x86_64
+          profile: ${{ matrix.profile }}
           disable-animations: true
-          script: bash desktop/scripts/verify.sh $M
+          script: bash desktop/scripts/verify.sh $MS
 
       - name: Results
         if: always()
         run: |
-          for m in $M; do cat "out/$m/results.md" 2>/dev/null || echo "no results for $m"; done
+          for m in $MS; do cat "out/$m/results.md" 2>/dev/null || echo "no results for $m"; done
           # The screenshots as text too, readable from the log without downloading.
           for f in out/*/*.png; do
             [ -f "$f" ] || continue
@@ -110,7 +138,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: android-plan-checks
+          name: android-plan-checks-${{ matrix.device }}
           path: |
             out/
             !out/**/*.apk

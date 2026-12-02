@@ -1,29 +1,37 @@
 package app.shadow.notepad
 
-import android.Manifest
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.net.Uri
-import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
+import app.shadow.android.FolderGrant
 
 /**
- * The app's front door, and where shares from other apps arrive. With access to
- * the Shadow folder it hands straight over to MainActivity (passing on anything
- * shared); without it, it explains why the app needs it and asks once.
+ * The app's front door, and where shares from other apps arrive. With a usable
+ * notes folder it hands straight over to MainActivity (passing on anything
+ * shared); without one, it asks the person to pick a folder with Android's
+ * folder picker, which opens at Documents.
+ *
+ * (The full onboarding, Welcome then Folder access, is plan milestone M3.)
  */
 class AccessActivity : ComponentActivity() {
-    private val askOld = registerForActivityResult(ActivityResultContracts.RequestPermission()) { proceed() }
+    private var note: TextView? = null
+
+    private val pick = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (FolderGrant.picked(this, result.data?.data)) {
+            open()
+        } else {
+            note?.setText(R.string.access_cancelled)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -32,37 +40,22 @@ class AccessActivity : ComponentActivity() {
             return
         }
         setContentView(screen())
-    }
-
-    override fun onResume() {
-        super.onResume()
-        // Back from the system settings page.
-        if (Storage.granted(this) && !isFinishing) open()
-    }
-
-    private fun proceed() {
-        if (Storage.granted(this)) open()
+        val lost = intent.getBooleanExtra(LOST, false) || FolderGrant.state(this) == FolderGrant.State.LOST
+        if (lost) note?.setText(R.string.access_lost)
     }
 
     private fun open() {
         val next = Intent(intent).setClass(this, MainActivity::class.java)
+        next.removeExtra(LOST)
         next.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         startActivity(next)
         finish()
+        @Suppress("DEPRECATION")
         overridePendingTransition(0, 0)
     }
 
     private fun ask() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val app = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))
-            try {
-                startActivity(app)
-            } catch (e: Exception) {
-                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
-            }
-        } else {
-            askOld.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-        }
+        pick.launch(FolderGrant.pickIntent())
     }
 
     /** One calm screen in the app's own colours, light or dark like the phone. */
@@ -95,7 +88,7 @@ class AccessActivity : ComponentActivity() {
             setPadding(0, px(14), 0, px(10))
         })
         root.addView(TextView(this).apply {
-            setText(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) R.string.access_how else R.string.access_how_old)
+            setText(R.string.access_how)
             setTextColor(muted)
             textSize = 14f
             setLineSpacing(0f, 1.3f)
@@ -114,8 +107,18 @@ class AccessActivity : ComponentActivity() {
             setPadding(px(20), px(12), px(20), px(12))
             setOnClickListener { ask() }
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        window.statusBarColor = bg
-        window.navigationBarColor = bg
+        root.addView(TextView(this).apply {
+            setTextColor(accent)
+            textSize = 14f
+            setLineSpacing(0f, 1.3f)
+            setPadding(0, px(18), 0, 0)
+            note = this
+        })
         return root
+    }
+
+    companion object {
+        /** Set when the folder or its grant went away while the app was open. */
+        const val LOST = "app.shadow.notepad.FOLDER_LOST"
     }
 }

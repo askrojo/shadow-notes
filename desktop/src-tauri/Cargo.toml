@@ -5,7 +5,7 @@ description = "Shadow: a local notepad your AI agents can work in"
 edition = "2021"
 
 [workspace]
-members = ["shadow-core"]
+members = ["shadow-core", "shadow-android"]
 
 [lib]
 name = "shadow_lib"
@@ -43,6 +43,10 @@ base64 = "0.22"
 arboard = { version = "3", default-features = false, features = ["image-data"] }
 # Opening the app again while it hides in the tray shows the window instead.
 tauri-plugin-single-instance = "=2.5.5"
+
+[target.'cfg(target_os = "android")'.dependencies]
+# The shadow-android plugin's Rust half: the picked notes folder (SafStorage) over JNI.
+shadow-android = { path = "shadow-android" }
 
 [target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
 # Scanning the pairing QR code with the camera.

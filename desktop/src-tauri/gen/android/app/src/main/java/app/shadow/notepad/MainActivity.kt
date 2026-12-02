@@ -1,15 +1,17 @@
 package app.shadow.notepad
 
 import android.annotation.SuppressLint
-import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
-import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.webkit.WebView
-import androidx.activity.OnBackPressedCallback
+import app.shadow.android.FolderGrant
+import app.shadow.android.Multicast
+import app.shadow.android.SafNative
+import app.shadow.android.WebShell
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import org.json.JSONArray
@@ -19,44 +21,56 @@ import java.util.concurrent.ConcurrentLinkedQueue
 
 class MainActivity : TauriActivity() {
     private var web: WebView? = null
-    private var multicast: WifiManager.MulticastLock? = null
+    private val shell = WebShell(this)
+    private val multicast by lazy { Multicast(this, "shadow-sync") }
 
     /** Shares waiting for the page to ask for them (see android.ts). */
     private val shares = ConcurrentLinkedQueue<JSONObject>()
 
-    // Back is handled below: it closes the sidebar or a dialog first.
+    // Back is handled by WebShell: it closes the drawer or a dialog first.
     override val handleBackNavigation: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Started without folder access (from Recents, say): ask first.
-        if (!Storage.granted(this)) {
+        val ok = Storage.granted(this)
+        if (!ok) {
             startActivity(Intent(intent).setClass(this, AccessActivity::class.java))
         }
         Storage.setEnv(this)
         super.onCreate(savedInstanceState)
-        if (!Storage.granted(this)) {
+        if (!ok) {
             finish()
             return
         }
-        val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-        multicast = wifi.createMulticastLock("shadow-sync").apply {
-            setReferenceCounted(false)
-            acquire()
-        }
+        shell.onCreate()
+        // The storage bridge for Rust, started here on the main thread (plan C2).
+        SafNative.start(this)
         SyncWorker.schedule(this)
         take(intent)
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                val view = web
-                if (view == null) {
-                    moveTaskToBack(true)
-                    return
-                }
-                view.evaluateJavascript("(window.__shadowBack && window.__shadowBack()) === true") { handled ->
-                    if (handled != "true") moveTaskToBack(true)
-                }
-            }
-        })
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // The folder can go away while the app is in the background (plan C3).
+        if (!isFinishing && FolderGrant.state(this) != FolderGrant.State.OK) {
+            startActivity(Intent(this, AccessActivity::class.java).putExtra(AccessActivity.LOST, true))
+            finish()
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        multicast.hold()
+    }
+
+    override fun onStop() {
+        multicast.release()
+        super.onStop()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        shell.onConfigurationChanged()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -65,20 +79,18 @@ class MainActivity : TauriActivity() {
         take(intent)
     }
 
-    override fun onDestroy() {
-        multicast?.let { if (it.isHeld) it.release() }
-        super.onDestroy()
-    }
-
     @SuppressLint("RequiresFeature")
     override fun onWebViewCreate(webView: WebView) {
         web = webView
+        shell.attach(webView) { moveTaskToBack(true) }
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
         // Only the app's own page can use it: never a YouTube player inside a note.
         val origins = setOf("http://tauri.localhost", "https://tauri.localhost")
         WebViewCompat.addWebMessageListener(webView, "ShadowAndroid", origins) { _, message, _, isMainFrame, reply ->
             if (!isMainFrame) return@addWebMessageListener
-            val type = try { JSONObject(message.data ?: "").optString("type") } catch (e: Exception) { "" }
+            val msg = try { JSONObject(message.data ?: "") } catch (e: Exception) { JSONObject() }
+            val type = msg.optString("type")
+            if (shell.handle(msg)) return@addWebMessageListener
             if (type == "takeShare") {
                 val share: Any = shares.poll() ?: JSONObject.NULL
                 reply.postMessage(JSONObject().put("type", "share").put("share", share).toString())

@@ -29,6 +29,7 @@ android {
         targetSdk = 36
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {
         if (keystoreFile != null) {
@@ -73,6 +74,13 @@ android {
     buildFeatures {
         buildConfig = true
     }
+    lint {
+        // The plan's check is that lintRelease passes: errors fail it, warnings don't.
+        abortOnError = true
+        checkDependencies = true
+        htmlReport = true
+        xmlReport = true
+    }
 }
 
 kotlin {
@@ -86,6 +94,7 @@ rust {
 }
 
 dependencies {
+    implementation(project(":shadow-android"))
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("androidx.appcompat:appcompat:1.7.1")
     implementation("androidx.activity:activity-ktx:1.10.1")
@@ -93,8 +102,22 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-process:2.10.0")
     implementation("androidx.work:work-runtime-ktx:2.10.1")
     testImplementation("junit:junit:4.13.2")
-    androidTestImplementation("androidx.test.ext:junit:1.1.4")
-    androidTestImplementation("androidx.test.espresso:espresso-core:3.5.0")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:rules:1.6.1")
+    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
+}
+
+// The app has one product flavour per ABI (Tauri's RustPlugin), so Gradle names
+// these tasks lintUniversalRelease and connectedUniversalDebugAndroidTest. The plan
+// (M2) runs them as :app:lintRelease and :app:connectedDebugAndroidTest.
+afterEvaluate {
+    if (tasks.findByName("lintRelease") == null) {
+        tasks.register("lintRelease") { dependsOn("lintUniversalRelease") }
+    }
+    if (tasks.findByName("connectedDebugAndroidTest") == null) {
+        tasks.register("connectedDebugAndroidTest") { dependsOn("connectedUniversalDebugAndroidTest") }
+    }
 }
 
 apply(from = file("tauri.build.gradle.kts"))

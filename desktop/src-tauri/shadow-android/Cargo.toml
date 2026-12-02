@@ -1,0 +1,17 @@
+[package]
+name = "shadow-android"
+version = "1.3.0"
+description = "shadow notes on Android: the Rust side of the shadow-android plugin (SafStorage over JNI, and the storage contract suite run on the phone)"
+edition = "2021"
+license = "MIT"
+
+[lib]
+name = "shadow_android"
+
+[dependencies]
+shadow-core = { path = "../shadow-core" }
+
+[target.'cfg(target_os = "android")'.dependencies]
+# The same version Tauri (wry, tao) already uses.
+jni = "0.21.1"
+serde_json = "1"

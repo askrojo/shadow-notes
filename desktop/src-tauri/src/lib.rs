@@ -547,6 +547,11 @@ pub fn run() {
         .expect("error while running shadow notes");
 }
 
+// The JNI functions of app.shadow.android.SafNative live in this crate; naming it
+// keeps them in the library Android loads (libshadow_lib.so).
+#[cfg(target_os = "android")]
+pub use shadow_android;
+
 /// Android's background sync (see SyncWorker.kt): one sync with every paired
 /// device it can reach. Returns how many it reached, or -1 if sync couldn't run.
 #[cfg(target_os = "android")]

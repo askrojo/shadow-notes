@@ -1,7 +1,7 @@
 package app.shadow.notepad
 
 import android.content.Context
-import android.net.wifi.WifiManager
+import app.shadow.android.Multicast
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
@@ -25,19 +25,17 @@ object SyncNative {
 class SyncWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
     override fun doWork(): Result {
         val ctx = applicationContext
+        // No folder, or it went away (plan C3): nothing to sync until the app asks again.
         if (!Storage.granted(ctx)) return Result.success()
         Storage.setEnv(ctx)
-        val wifi = ctx.getSystemService(Context.WIFI_SERVICE) as WifiManager
         // Android drops multicast (how devices find each other) unless asked.
-        val lock = wifi.createMulticastLock("shadow-sync-background").apply { setReferenceCounted(false) }
         try {
-            lock.acquire()
-            System.loadLibrary("shadow_lib")
-            SyncNative.syncOnce()
+            Multicast(ctx, "shadow-sync-background").holding {
+                System.loadLibrary("shadow_lib")
+                SyncNative.syncOnce()
+            }
         } catch (e: Throwable) {
             android.util.Log.w("shadow", "background sync failed", e)
-        } finally {
-            if (lock.isHeld) lock.release()
         }
         return Result.success()
     }

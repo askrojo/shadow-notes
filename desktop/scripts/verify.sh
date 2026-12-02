@@ -137,6 +137,79 @@ m1() {
   fi
 }
 
+m2() {
+  local android="$desk/src-tauri/gen/android"
+  local label="${VERIFY_DEVICE:-phone}"
+  echo "Device: $label"
+  if [ -z "${ANDROID_HOME:-}" ] || [ -z "${NDK_HOME:-}" ] || ! device; then
+    skip "M2 device checks" "needs the Android SDK, NDK and a device on adb"
+    return
+  fi
+  local abi; abi=$(adb shell getprop ro.product.cpu.abi | tr -d '\r')
+  local target=x86_64; [ "$abi" = "arm64-v8a" ] && target=aarch64
+  adb shell getprop ro.build.version.sdk | tr -d '\r' | sed 's/^/API level: /'
+
+  # The debug build for this device: Tauri's CLI builds the Rust library (with the
+  # page inside) and generates the Gradle glue. Gradle reuses that library below
+  # (-x rustBuild…: run alone, Gradle can't start Tauri's CLI build of it).
+  if run android-debug-build bash -c "cd '$desk' && npm run tauri android build -- --debug --apk --target $target"; then
+    pass "debug build for the $abi emulator (npm run tauri android build -- --debug --apk --target $target)"
+  else
+    fail "debug build for the emulator" "see android-debug-build.log"; return
+  fi
+
+  # 1. Lint, the release variant.
+  if run lint-release bash -c "cd '$android' && ./gradlew :app:lintRelease -x rustBuildUniversalRelease"; then
+    pass "./gradlew :app:lintRelease"
+  else
+    fail "./gradlew :app:lintRelease" "see lint-release.log"
+  fi
+  cp -r "$android/app/build/reports/lint-results"* "$out/" 2>/dev/null
+
+  # 2. The instrumented tests: the picker (UiAutomator), the contract suite through
+  # JNI on the granted folder, and the insets with screenshots.
+  adb logcat -c
+  if run connected-test bash -c "cd '$android' && ./gradlew :app:connectedDebugAndroidTest -x rustBuildUniversalDebug -Pandroid.testInstrumentationRunnerArguments.device=$label"; then
+    pass "./gradlew :app:connectedDebugAndroidTest"
+  else
+    fail "./gradlew :app:connectedDebugAndroidTest" "see connected-test.log and test-results/"
+  fi
+  mkdir -p "$out/test-results"
+  find "$android/app/build/outputs/androidTest-results" -name '*.xml' -exec cp {} "$out/test-results/" \; 2>/dev/null
+  adb logcat -d > "$out/logcat.txt"
+  grep -E " (shadow-m2|shadow-shell)" "$out/logcat.txt" | sed -E 's/^.*(shadow-m2|shadow-shell)[^:]*: /  /' | tee "$out/device-test.log"
+  # The test's own lines, as checks.
+  if grep -q "PASS picker" "$out/device-test.log"; then pass "  UiAutomator: Choose folder, create Shadow, Use this folder, Allow: lasting read+write grant"
+  else fail "  UiAutomator picker test" "see connected-test.log"; fi
+  local cases; cases=$(grep -c "PASS contract" "$out/device-test.log")
+  if [ "$cases" -gt 0 ] && ! grep -q "FAIL contract" "$out/device-test.log"; then
+    pass "  storage contract suite through JNI on the granted folder ($cases cases)"
+    grep "PASS contract" "$out/device-test.log" | sed -E 's/^ *PASS contract /    /' >> "$results"
+  else
+    grep "FAIL contract" "$out/device-test.log"
+    fail "  storage contract suite through JNI" "$cases passed; see device-test.log"
+  fi
+
+  # 3. The files are really in Documents/Shadow.
+  adb shell ls /sdcard/Documents/Shadow > "$out/ls-shadow.log" 2>&1
+  adb shell ls -R /sdcard/Documents/Shadow > "$out/ls-shadow-R.log" 2>&1
+  cat "$out/ls-shadow.log"
+  if grep -q "contract" "$out/ls-shadow.log" && [ "$(adb shell ls -R /sdcard/Documents/Shadow/contract | grep -c '\.md')" -gt 0 ]; then
+    pass "adb shell ls /sdcard/Documents/Shadow shows the test files"
+  else
+    fail "adb shell ls /sdcard/Documents/Shadow shows the test files" "see ls-shadow-R.log"
+  fi
+
+  # 4. Inset screenshots: portrait, landscape (user_rotation 1) and dark mode
+  # (cmd uimode night yes) on this device, plus the picker on the way.
+  adb pull /data/local/tmp/shadow-m2/. "$out/" > /dev/null 2>&1
+  for shot in portrait landscape dark; do
+    f="$out/$label-$shot.png"
+    if [ -s "$f" ] && [ "$(stat -c %s "$f")" -gt 10000 ]; then pass "inset screenshot: $label $shot ($(basename "$f"))"
+    else fail "inset screenshot: $label $shot" "not captured"; fi
+  done
+}
+
 finish() {
   echo >> "$results"
   echo "$M: $passed passed, $failed failed, $skipped skipped" | tee -a "$results"
@@ -148,6 +221,7 @@ for M in "$@"; do
   case "$M" in
     M0) begin M0; m0 ;;
     M1) begin M1; m1 ;;
+    M2) begin M2; m2 ;;
     *) echo "No checks written for $M yet."; exit 2 ;;
   esac
   finish || status=1

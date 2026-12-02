@@ -1,0 +1,151 @@
+package app.shadow.android
+
+import android.content.res.Configuration
+import android.util.Log
+import android.view.HapticFeedbackConstants
+import android.webkit.WebView
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.enableEdgeToEdge
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import org.json.JSONObject
+
+/**
+ * What the page needs from the phone around it:
+ *
+ * - Edge-to-edge on every Android version (enableEdgeToEdge(); Android 15+ forces
+ *   it, 11-14 don't), with the bars' and keyboard's sizes handed to the page as CSS
+ *   variables on <html>: --inset-top, --inset-right, --inset-bottom, --inset-left
+ *   (status bar, navigation bar, display cutout) and --inset-ime (the keyboard),
+ *   in CSS pixels.
+ * - Status and navigation bar icons dark on a light page and light on a dark one.
+ * - Back: the page closes what is open first (drawer, sheet, dialog), else the app
+ *   goes to the background.
+ * - Haptics on request.
+ *
+ * The page talks to it through the ShadowAndroid message channel MainActivity sets
+ * up: {"type": "insets"} (send them again), {"type": "bars", "dark": bool},
+ * {"type": "haptic", "kind": "tick" | "confirm" | "reject" | "long"}.
+ */
+class WebShell(private val activity: ComponentActivity) {
+    private var web: WebView? = null
+    private var insets = Insets(0, 0, 0, 0, 0)
+    private var pageDark: Boolean? = null
+
+    data class Insets(val top: Int, val right: Int, val bottom: Int, val left: Int, val ime: Int) {
+        fun css(): String = "{\"--inset-top\":\"${top}px\",\"--inset-right\":\"${right}px\"," +
+            "\"--inset-bottom\":\"${bottom}px\",\"--inset-left\":\"${left}px\",\"--inset-ime\":\"${ime}px\"}"
+    }
+
+    /** Call in onCreate, right after super.onCreate(). */
+    fun onCreate() {
+        activity.enableEdgeToEdge()
+        applyBars()
+    }
+
+    /** Call once the WebView exists. */
+    fun attach(view: WebView, back: () -> Unit) {
+        web = view
+        ViewCompat.setOnApplyWindowInsetsListener(view) { _, all ->
+            val density = activity.resources.displayMetrics.density
+            val bars = all.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            val ime = all.getInsets(WindowInsetsCompat.Type.ime())
+            fun css(px: Int) = Math.round(px / density)
+            val next = Insets(css(bars.top), css(bars.right), css(bars.bottom), css(bars.left), css(ime.bottom))
+            if (next != insets) {
+                insets = next
+                Last.insets = next
+                push()
+            }
+            all
+        }
+        ViewCompat.requestApplyInsets(view)
+        activity.onBackPressedDispatcher.addCallback(activity, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                val w = web
+                if (w == null) {
+                    back()
+                    return
+                }
+                w.evaluateJavascript("(window.__shadowBack && window.__shadowBack()) === true") { handled ->
+                    if (handled != "true") back()
+                }
+            }
+        })
+    }
+
+    /** The phone switched between light and dark (the activity keeps running). */
+    fun onConfigurationChanged() {
+        applyBars()
+    }
+
+    /** A message from the page. True if it was one of ours. */
+    fun handle(msg: JSONObject): Boolean {
+        when (msg.optString("type")) {
+            "insets" -> push()
+            "bars" -> {
+                pageDark = if (msg.has("dark")) msg.optBoolean("dark") else null
+                applyBars()
+            }
+            "haptic" -> haptic(msg.optString("kind"))
+            else -> return false
+        }
+        return true
+    }
+
+    /** Sets the CSS variables, and notes what the page then reports back. */
+    private fun push() {
+        val w = web ?: return
+        val js = "(function(v){var s=document.documentElement.style;for(var k in v)s.setProperty(k,v[k]);" +
+            "window.dispatchEvent(new Event('shadow-insets'));" +
+            "var c=getComputedStyle(document.documentElement);" +
+            "return ['top','right','bottom','left','ime'].map(function(k){return c.getPropertyValue('--inset-'+k).trim()}).join(' ')" +
+            "+(document.documentElement.classList.contains('android')?' page':' no-page')})(" +
+            insets.css() + ")"
+        w.post {
+            w.evaluateJavascript(js) { applied ->
+                Last.applied = applied?.trim('"')
+                Log.i(TAG, "insets $insets, page has ${Last.applied}")
+            }
+        }
+    }
+
+    private fun systemDark(): Boolean =
+        (activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+
+    private fun applyBars() {
+        val dark = pageDark ?: systemDark()
+        val window = activity.window
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
+        }
+        Last.lightBars = !dark
+    }
+
+    private fun haptic(kind: String) {
+        val view = web ?: activity.window.decorView
+        val constant = when (kind) {
+            "tick" -> HapticFeedbackConstants.CLOCK_TICK
+            "confirm" -> HapticFeedbackConstants.CONFIRM
+            "reject" -> HapticFeedbackConstants.REJECT
+            "long" -> HapticFeedbackConstants.LONG_PRESS
+            else -> HapticFeedbackConstants.VIRTUAL_KEY
+        }
+        view.performHapticFeedback(constant)
+    }
+
+    /** What was last applied, for the instrumented tests. */
+    object Last {
+        @Volatile var insets: Insets? = null
+        /** What the page's <html> holds after the last push ("24px 0px 48px 0px 0px page"). */
+        @Volatile var applied: String? = null
+        @Volatile var lightBars: Boolean? = null
+    }
+
+    companion object {
+        const val TAG = "shadow-shell"
+    }
+}
