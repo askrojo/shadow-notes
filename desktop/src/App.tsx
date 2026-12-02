@@ -754,6 +754,8 @@ export default function App() {
     void saveShare(shared).then(
       async (o) => {
         await refresh();
+        // Show what was just saved; the tour waits for the next normal start.
+        setWelcome(false);
         await show(o.note);
         const what = o.added === 1 ? 'Saved' : o.added > 1 ? `Saved ${o.added} things` : 'Saved the link';
         setNotice(o.warnings[0] ?? `${what} to "${titleOf(o.note)}".`);

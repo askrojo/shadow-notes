@@ -1440,7 +1440,8 @@ audio.media-player { width: 420px; background: none; }
 .mobile .empty { padding: 24px 18px; }
 .mobile .empty-action { min-height: 48px; }
 .mobile .empty-action kbd { display: none; }
-.mobile .welcome-stage > .sc { transform: scale(0.72); }
+/* zoom (not transform) so the smaller drawing also takes less room and stays centred. */
+.mobile .welcome-stage > .sc { zoom: 0.72; }
 .mobile .welcome-body { padding: 18px 22px 4px; }
 .mobile .search-btn kbd { display: none; }
 .mobile .sync-qr { width: 180px; height: 180px; }
