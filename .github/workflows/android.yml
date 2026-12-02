@@ -47,7 +47,13 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - uses: android-actions/setup-android@v3
+      # The runner has the Android SDK and NDK; add the platform the app builds against.
+      - name: Android SDK
+        run: |
+          sdk=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin | sort -V | tail -n 1)/sdkmanager
+          yes | "$sdk" --licenses > /dev/null || true
+          "$sdk" --install "platforms;android-37" "platform-tools" > /dev/null
+          ls "$ANDROID_HOME/platforms"; echo "NDK: $ANDROID_NDK_LATEST_HOME"
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
