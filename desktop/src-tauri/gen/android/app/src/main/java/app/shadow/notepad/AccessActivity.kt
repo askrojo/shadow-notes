@@ -4,7 +4,6 @@ import android.content.Intent
 import android.os.Bundle
 import android.util.Log
 import android.view.View
-import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -134,13 +133,14 @@ class AccessActivity : ComponentActivity() {
         val row = findViewById<LinearLayout>(R.id.onboard_dots)
         row.removeAllViews()
         row.contentDescription = getString(R.string.welcome_dots, at + 1, 2)
-        val gap = (6 * resources.displayMetrics.density).toInt()
+        val dp = resources.displayMetrics.density
         for (i in 0 until 2) {
+            // Sized here: a plain View asked to wrap its content takes all the room it's offered.
             row.addView(View(this).apply {
                 setBackgroundResource(if (i == at) R.drawable.bg_dot_on else R.drawable.bg_dot_off)
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                marginStart = if (i == 0) 0 else gap
+            }, LinearLayout.LayoutParams(((if (i == at) 28 else 8) * dp).toInt(), (8 * dp).toInt()).apply {
+                marginStart = if (i == 0) 0 else (6 * dp).toInt()
             })
         }
     }
