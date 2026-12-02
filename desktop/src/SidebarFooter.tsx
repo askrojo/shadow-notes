@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Trash2, RotateCcw, X, Sun, Moon, FileText, Folder, Settings, Globe, Sparkles, Keyboard, RefreshCw } from 'lucide-react';
+import { Trash2, RotateCcw, X, Sun, Moon, FileText, Folder, Settings, Globe, Sparkles, Keyboard, RefreshCw, MonitorSmartphone, Link2 } from 'lucide-react';
+import { isMobile, linkCardsOn, setLinkCards } from './platform';
 import { parentOf, titleOf, type Trashed } from './vault';
 import { currentTheme, applyTheme, type Theme } from './theme';
 import { BrowserExtension } from './BrowserExtension';
@@ -17,6 +18,7 @@ type Props = {
   onShowWelcome: () => void;
   onShowShortcuts: () => void;
   onCheckUpdates: () => void;
+  onShowSync: () => void;
   /** The newer version found at start-up, if any. */
   updateReady: string | null;
 };
@@ -119,6 +121,7 @@ export function SidebarFooter(p: Props) {
           onShowWelcome={p.onShowWelcome}
           onShowShortcuts={p.onShowShortcuts}
           onCheckUpdates={p.onCheckUpdates}
+          onShowSync={p.onShowSync}
           updateReady={p.updateReady}
         />
       </div>
@@ -144,18 +147,21 @@ function useDismiss(open: boolean, ref: React.RefObject<HTMLDivElement | null>, 
   }, [open, ref, close]);
 }
 
-/** Settings: the browser extension, the welcome tour, shortcuts and updates. */
+/** Settings: sync, the browser extension, the welcome tour, shortcuts and updates. */
 function SettingsMenu({
   onShowWelcome,
   onShowShortcuts,
   onCheckUpdates,
+  onShowSync,
   updateReady,
 }: {
   onShowWelcome: () => void;
   onShowShortcuts: () => void;
   onCheckUpdates: () => void;
+  onShowSync: () => void;
   updateReady: string | null;
 }) {
+  const [cards, setCards] = useState(linkCardsOn);
   const [open, setOpen] = useState(false);
   const [extension, setExtension] = useState(false);
   const closeExtension = useRef(() => setExtension(false)).current;
@@ -192,9 +198,22 @@ function SettingsMenu({
       </button>
       {open && (
         <div className="menu settings-menu" role="menu">
-          {item(Globe, 'Browser extension', () => setExtension(true))}
+          {item(MonitorSmartphone, 'Sync devices', onShowSync)}
+          {!isMobile && item(Globe, 'Browser extension', () => setExtension(true))}
           {item(Sparkles, 'Welcome tour', onShowWelcome)}
-          {item(Keyboard, 'Keyboard shortcuts', onShowShortcuts, <kbd className="menu-kbd">Ctrl /</kbd>)}
+          {!isMobile && item(Keyboard, 'Keyboard shortcuts', onShowShortcuts, <kbd className="menu-kbd">Ctrl /</kbd>)}
+          {isMobile &&
+            item(
+              Link2,
+              'Link previews',
+              () => {
+                setLinkCards(!cards);
+                setCards(!cards);
+              },
+              <span className={`menu-check${cards ? ' on' : ''}`} aria-label={cards ? 'On' : 'Off'}>
+                {cards ? 'On' : 'Off'}
+              </span>,
+            )}
           <div className="menu-sep" />
           {item(
             RefreshCw,

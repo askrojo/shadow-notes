@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { ArrowRight, FileText, Folder, Globe, Image, Trash2, X } from 'lucide-react';
+import { ArrowRight, FileText, Folder, Globe, Image, Laptop, Share2, Smartphone, Trash2, Wifi, X } from 'lucide-react';
+import { isMobile } from './platform';
 
 // Shown once, the first time the app opens. Settings can show it again.
 const SEEN_KEY = 'shadow.welcomed';
@@ -20,9 +21,9 @@ function markSeen() {
   }
 }
 
-type Step = { title: string; text: ReactNode; scene: ReactNode };
+type Step = { title: string; text: ReactNode; scene: ReactNode; sync?: boolean };
 
-const steps: Step[] = [
+const desktopSteps: Step[] = [
   {
     title: 'Your notes are plain files',
     text: (
@@ -67,10 +68,57 @@ const steps: Step[] = [
     ),
     scene: <AgentScene />,
   },
+  {
+    title: 'Sync with your phone',
+    text: (
+      <>
+        Pair your phone once and your notes copy across whenever both are on the same Wi-Fi. Straight between your devices: no cloud,
+        no account.
+      </>
+    ),
+    scene: <SyncScene />,
+    sync: true,
+  },
 ];
 
-/** A short animated tour of what the app does: five steps, shown on first run. */
-export function Welcome({ onClose }: { onClose: () => void }) {
+const mobileSteps: Step[] = [
+  {
+    title: 'Your notes are plain files',
+    text: (
+      <>
+        Everything you write is a <b>.md</b> file in the <b>Shadow</b> folder in your phone's Documents. No account and no cloud, so
+        your notes stay yours.
+      </>
+    ),
+    scene: <FilesScene />,
+  },
+  {
+    title: 'Share from any app',
+    text: (
+      <>
+        Select text in Chrome or any app, tap <b>Share</b>, then <b>shadow notes</b>. It lands in Inbox with a link back. Highlights
+        from the same page go into one note.
+      </>
+    ),
+    scene: <ShareScene />,
+  },
+  {
+    title: 'Sync with your computer',
+    text: (
+      <>
+        Install shadow notes on your computer and pair it once. Your notes copy across whenever both are on the same Wi-Fi, or your
+        phone's hotspot. No cloud.
+      </>
+    ),
+    scene: <SyncScene />,
+    sync: true,
+  },
+];
+
+const steps = isMobile ? mobileSteps : desktopSteps;
+
+/** A short animated tour of what the app does, shown on first run. */
+export function Welcome({ onClose, onSync }: { onClose: () => void; onSync?: () => void }) {
   const [at, setAt] = useState(0);
   const last = at === steps.length - 1;
   const done = () => {
@@ -110,6 +158,18 @@ export function Welcome({ onClose }: { onClose: () => void }) {
           </p>
           <h2>{step.title}</h2>
           <p className="welcome-text">{step.text}</p>
+          {step.sync && onSync && (
+            <button
+              className="ext-btn welcome-sync"
+              onClick={() => {
+                done();
+                onSync();
+              }}
+            >
+              <Wifi aria-hidden />
+              Pair a device now
+            </button>
+          )}
         </div>
         <div className="welcome-foot">
           <div className="welcome-dots" role="tablist" aria-label="Steps">
@@ -266,6 +326,53 @@ function AgentScene() {
           <div className="mini-row">
             <Folder className="accent" /> Work <span className="mini-dot" />
           </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ShareScene() {
+  return (
+    <div className="sc sc-share">
+      <div className="mini-card mini-phone">
+        <div className="ln" style={{ width: '70%' }} />
+        <div className="ln mark" style={{ width: '86%' }} />
+        <div className="ln" style={{ width: '58%' }} />
+        <div className="mini-sheet">
+          <span className="mini-sheet-title">
+            <Share2 /> Share
+          </span>
+          <span className="mini-sheet-row">
+            <i className="mini-app" /> Messages
+          </span>
+          <span className="mini-sheet-row on">
+            <i className="mini-app accent" /> shadow notes
+          </span>
+        </div>
+      </div>
+      <div className="mini-toast">Saved to Inbox</div>
+    </div>
+  );
+}
+
+function SyncScene() {
+  return (
+    <div className="sc sc-sync">
+      <div className="mini-card mini-device">
+        <Laptop />
+        <div className="mini-file">
+          <FileText /> Ideas.md
+        </div>
+      </div>
+      <div className="mini-wire">
+        <Wifi />
+        <i className="mini-packet" />
+      </div>
+      <div className="mini-card mini-device">
+        <Smartphone />
+        <div className="mini-file late">
+          <FileText /> Ideas.md
         </div>
       </div>
     </div>

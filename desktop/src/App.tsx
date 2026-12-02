@@ -13,6 +13,12 @@ import { type Update, vault, parentOf, titleOf, isPreview, revealWindow, changed
 import { linkTarget, resolveWikilink } from './wikilinks';
 import { syncTitleBar } from './theme';
 import { saveFiles, filesOf, markdownFor, cardFor, screenshotName, type CardContent } from './media';
+import { isMobile } from './platform';
+import { MobileBar } from './MobileBar';
+import { SyncPanel } from './SyncPanel';
+import { ConflictBar } from './ConflictBar';
+import { sync, syncSummary, type SyncStatus } from './sync';
+import { onShare, saveShare, onBack } from './android';
 
 function allNotes(entries: Entry[], out: string[] = []): string[] {
   for (const e of entries) {
@@ -168,6 +174,24 @@ export default function App() {
     handle.addEventListener('pointercancel', up);
   };
   const [welcome, setWelcome] = useState(() => !welcomeSeen());
+  // The phone's sidebar slides over the note.
+  const [drawer, setDrawer] = useState(false);
+  const [syncOpen, setSyncOpen] = useState(false);
+  const closeSync = useCallback(() => setSyncOpen(false), []);
+  const [syncState, setSyncState] = useState<SyncStatus | null>(null);
+  useEffect(() => {
+    const load = () => void sync.status().then(setSyncState, () => undefined);
+    load();
+    const stop = sync.onChange(load);
+    const stopPaired = sync.onPaired((name) => setNotice(`Paired with ${name}. Syncing now.`));
+    // "Synced 2 min ago" moves on.
+    const t = window.setInterval(load, 30_000);
+    return () => {
+      stop();
+      stopPaired();
+      window.clearInterval(t);
+    };
+  }, []);
   const [keysOpen, setKeysOpen] = useState(false);
   const closeKeys = useCallback(() => setKeysOpen(false), []);
   // A newer version found quietly a few seconds after start-up, and the updates dialog.
@@ -321,6 +345,7 @@ export default function App() {
 
   /** Shows a note, opening a tab for it next to the current one if it has none. */
   const show = async (path: string, focusOn: 'title' | 'body' = 'body') => {
+    setDrawer(false);
     await flush();
     setTabs((t) => {
       if (t.includes(path)) return t;
@@ -358,6 +383,7 @@ export default function App() {
 
   /** New note: at the top level, or inside `inFolder` (the + on a folder). */
   const newNote = async (inFolder = '') => {
+    setDrawer(false);
     try {
       await flush();
       // The open note is a new one nobody has named or written in yet.
@@ -707,10 +733,12 @@ export default function App() {
     let gone = false;
     void import('@tauri-apps/api/window').then(({ getCurrentWindow }) =>
       getCurrentWindow()
-        .onCloseRequested(async () => {
+        .onCloseRequested(async (event) => {
           // Never let a stuck save keep the window open.
           const saved = editorRef.current?.close().catch(() => undefined);
           await Promise.race([saved, new Promise((r) => window.setTimeout(r, 2000))]);
+          // With a device paired, the app stays by the clock and goes on syncing.
+          if (await sync.hideToTray().catch(() => false)) event.preventDefault();
         })
         .then((un) => (gone ? un() : (stop = un))),
     );
@@ -719,6 +747,31 @@ export default function App() {
       stop?.();
     };
   }, []);
+
+  // Android: things shared from other apps land in a note, which opens.
+  const shareRef = useRef<(s: Parameters<Parameters<typeof onShare>[0]>[0]) => void>(() => {});
+  shareRef.current = (shared) => {
+    void saveShare(shared).then(
+      async (o) => {
+        await refresh();
+        await show(o.note);
+        const what = o.added === 1 ? 'Saved' : o.added > 1 ? `Saved ${o.added} things` : 'Saved the link';
+        setNotice(o.warnings[0] ?? `${what} to "${titleOf(o.note)}".`);
+      },
+      (e) => setNotice(`Couldn't save what was shared: ${String(e)}`),
+    );
+  };
+  useEffect(() => onShare((s) => shareRef.current(s)), []);
+  const backRef = useRef<() => boolean>(() => false);
+  backRef.current = () => {
+    if (searching) setSearching(false);
+    else if (syncOpen) setSyncOpen(false);
+    else if (updatesOpen) setUpdatesOpen(false);
+    else if (drawer) setDrawer(false);
+    else return false;
+    return true;
+  };
+  useEffect(() => onBack(() => backRef.current()), []);
 
   useEffect(() => {
     if (!notice) return;
@@ -758,13 +811,24 @@ export default function App() {
 
   return (
     <div
-      className={`shell${side.hidden ? ' side-hidden' : ''}`}
+      className={`shell${side.hidden && !isMobile ? ' side-hidden' : ''}${isMobile ? ' mobile' : ''}${drawer ? ' drawer-open' : ''}`}
       style={{ '--side-w': `${side.width}px` } as React.CSSProperties}
     >
-      <TitleBar sidebarHidden={side.hidden} onToggleSidebar={toggleSidebar}>
-        <Tabs tabs={tabs} active={active} changed={marks} onSelect={(p) => void show(p)} onClose={(p) => void closeTab(p)} onNew={() => void newNote()} />
-      </TitleBar>
+      {isMobile ? (
+        <MobileBar
+          place={active ? parentOf(active).split('/').pop() ?? '' : ''}
+          marked={marks.size > 0}
+          onMenu={() => setDrawer(true)}
+          onSearch={() => setSearching(true)}
+          onNew={() => void newNote(active && /^inbox(\/|$)/i.test(parentOf(active)) ? parentOf(active) : '')}
+        />
+      ) : (
+        <TitleBar sidebarHidden={side.hidden} onToggleSidebar={toggleSidebar}>
+          <Tabs tabs={tabs} active={active} changed={marks} onSelect={(p) => void show(p)} onClose={(p) => void closeTab(p)} onNew={() => void newNote()} />
+        </TitleBar>
+      )}
       <div className="app">
+        {isMobile && <div className="drawer-backdrop" onClick={() => setDrawer(false)} aria-hidden />}
         <Sidebar
           tree={sidebarTree}
           openPath={active}
@@ -797,9 +861,13 @@ export default function App() {
           onShowWelcome={() => setWelcome(true)}
           onShowShortcuts={() => setKeysOpen(true)}
           onCheckUpdates={() => setUpdatesOpen(true)}
+          onShowSync={() => {
+            setDrawer(false);
+            setSyncOpen(true);
+          }}
           updateReady={update?.available ? update.latest : null}
         />
-        {!side.hidden && (
+        {!side.hidden && !isMobile && (
           <div
             className="side-resize"
             role="separator"
@@ -811,6 +879,18 @@ export default function App() {
           />
         )}
         <main className="main">
+          {active && (
+            <ConflictBar
+              path={active}
+              notes={notes}
+              onOpen={(p) => void show(p)}
+              onNotice={setNotice}
+              onBeforeChange={async () => {
+                await flush();
+                await refresh();
+              }}
+            />
+          )}
           {active ? (
             <NoteEditor
               key={session}
@@ -834,18 +914,28 @@ export default function App() {
           )}
           <footer className="status">
             <span className="root" title={root}>
-              {isPreview ? 'Browser preview, nothing is saved' : root}
+              {isMobile ? '' : isPreview ? 'Browser preview, nothing is saved' : root}
             </span>
             {notice && <span className="notice">{notice}</span>}
-            {active && words !== null && (
+            {!isMobile && active && words !== null && (
               <span className="stat">
                 {words.toLocaleString()} {words === 1 ? 'word' : 'words'}
               </span>
             )}
-            {active && modified !== null && (
+            {!isMobile && active && modified !== null && (
               <span className="stat" title={new Date(modified).toLocaleString()}>
                 Edited {ago(modified)}
               </span>
+            )}
+            {syncSummary(syncState) && (
+              <button
+                className={`sync-chip ${syncSummary(syncState)!.tone}`}
+                onClick={() => setSyncOpen(true)}
+                title={syncState!.peers.map((p) => p.name).join(', ')}
+              >
+                <span className="sync-dot" aria-hidden />
+                {syncSummary(syncState)!.text}
+              </button>
             )}
             <span className={`save ${save.state}`} title={save.message}>
               {save.state === 'saved' ? 'Saved' : save.state === 'saving' ? 'Saving…' : 'Not saved'}
@@ -857,7 +947,8 @@ export default function App() {
       {updatesOpen && (
         <Updates known={update} onClose={closeUpdates} onBeforeInstall={() => editorRef.current?.close() ?? Promise.resolve()} />
       )}
-      {welcome && <Welcome onClose={() => setWelcome(false)} />}
+      {syncOpen && <SyncPanel onClose={closeSync} />}
+      {welcome && <Welcome onClose={() => setWelcome(false)} onSync={() => setSyncOpen(true)} />}
       {searching && <QuickSearch onOpen={(p) => void show(p)} onClose={() => setSearching(false)} />}
     </div>
   );

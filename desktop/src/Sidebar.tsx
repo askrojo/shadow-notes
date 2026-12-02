@@ -43,6 +43,7 @@ type Props = {
   onShowWelcome: () => void;
   onShowShortcuts: () => void;
   onCheckUpdates: () => void;
+  onShowSync: () => void;
   updateReady: string | null;
 };
 
@@ -421,6 +422,7 @@ export function Sidebar(p: Props) {
         onShowWelcome={p.onShowWelcome}
         onShowShortcuts={p.onShowShortcuts}
         onCheckUpdates={p.onCheckUpdates}
+        onShowSync={p.onShowSync}
         updateReady={p.updateReady}
       />
       {menu && (
