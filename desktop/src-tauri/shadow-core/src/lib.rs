@@ -8,6 +8,7 @@
 //! Start with [`notes::Notes::open`]: it finishes or undoes interrupted saves and
 //! purges old trash before anything is listed.
 
+pub mod home;
 pub mod names;
 pub mod notes;
 pub mod starter;

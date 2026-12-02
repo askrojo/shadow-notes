@@ -8,6 +8,7 @@ import android.provider.DocumentsContract.Document
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.FileNotFoundException
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * SafStorage's Kotlin half. Rust (shadow-android/src/saf.rs) calls these static
@@ -22,6 +23,21 @@ import java.io.FileNotFoundException
  */
 object SafBridge {
     @Volatile private var resolver: ContentResolver? = null
+
+    /**
+     * Document ids by path, filled in by every listing, so a path the app has seen
+     * is found with one single-row query instead of a listing per folder on the way
+     * (reading 2,000 notes in one folder would otherwise list that folder 2,000
+     * times). A hit is used only if the document still has that name; the app's own
+     * renames, moves and deletes drop what they touch.
+     */
+    private val ids = ConcurrentHashMap<String, String>()
+    private fun key(tree: Uri, path: String) = "$tree\n$path"
+
+    private fun forget(tree: Uri, path: String) {
+        val k = key(tree, path)
+        ids.keys.removeIf { it == k || it.startsWith("$k/") }
+    }
 
     /** Called by [SafNative.start] before Rust can call in. */
     fun start(ctx: Context) {
@@ -95,15 +111,29 @@ object SafBridge {
         query(docUri(tree, DocumentsContract.getTreeDocumentId(tree))).firstOrNull()
             ?: throw Fail("not_found", "the notes folder is gone")
 
-    private fun children(tree: Uri, parent: Doc): List<Doc> =
-        query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, parent.id))
+    /** The documents in `parent`; with `path` (the parent's path) their ids are remembered. */
+    private fun children(tree: Uri, parent: Doc, path: String? = null): List<Doc> {
+        val list = query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, parent.id))
+        if (path != null) for (d in list) ids[key(tree, if (path.isEmpty()) d.name else "$path/${d.name}")] = d.id
+        return list
+    }
 
     /** The document at `path`, or null. Names match exactly. */
     private fun find(tree: Uri, path: String): Doc? {
+        val ps = parts(path)
+        if (ps.isNotEmpty()) {
+            ids[key(tree, path)]?.let { id ->
+                val hit = try { query(docUri(tree, id)).firstOrNull() } catch (e: Exception) { null }
+                if (hit != null && hit.name == ps.last()) return hit
+                ids.remove(key(tree, path))
+            }
+        }
         var at = root(tree)
-        for (part in parts(path)) {
+        var walked = ""
+        for (part in ps) {
             if (!at.dir) return null
-            at = children(tree, at).firstOrNull { it.name == part } ?: return null
+            at = children(tree, at, walked).firstOrNull { it.name == part } ?: return null
+            walked = if (walked.isEmpty()) part else "$walked/$part"
         }
         return at
     }
@@ -126,7 +156,7 @@ object SafBridge {
     @JvmStatic
     fun list(tree: String, path: String): String = reply {
         val t = Uri.parse(tree)
-        JSONArray().apply { children(t, needDir(t, path)).forEach { put(it.json()) } }
+        JSONArray().apply { children(t, needDir(t, path), path).forEach { put(it.json()) } }
     }
 
     @JvmStatic
@@ -174,6 +204,7 @@ object SafBridge {
         val t = Uri.parse(tree)
         val d = need(t, path)
         if (newName == d.name) return@reply d.name
+        forget(t, path)
         var uri = docUri(t, d.id)
         // Shared storage ignores letter case, so "a.md" -> "A.md" would look taken and
         // come back as "A (1).md". Go through a temporary name instead.
@@ -191,6 +222,7 @@ object SafBridge {
         val from = needDir(t, parentOf(path))
         val to = needDir(t, newDir)
         if (children(t, to).any { it.name == d.name }) throw Fail("exists", "already exists: $newDir/${d.name}")
+        forget(t, path)
         DocumentsContract.moveDocument(cr(), docUri(t, d.id), docUri(t, from.id), docUri(t, to.id))
             ?: throw Fail("io", "could not move $path")
         null
@@ -201,6 +233,7 @@ object SafBridge {
         if (path.isEmpty()) throw Fail("invalid", "can't delete the notes folder")
         val t = Uri.parse(tree)
         val d = need(t, path)
+        forget(t, path)
         if (!DocumentsContract.deleteDocument(cr(), docUri(t, d.id))) throw Fail("io", "could not delete $path")
         null
     }

@@ -97,3 +97,19 @@ function barsFollowTheme(): void {
 export function haptic(kind: 'tick' | 'confirm' | 'reject' | 'long' = 'tick'): void {
   post({ type: 'haptic', kind });
 }
+
+/**
+ * Tells the phone the first row of Home is on screen (or that Home is empty), once
+ * per start, so it can log how long the cold start took (MainActivity.kt).
+ */
+let firstRowSent = false;
+export function reportFirstRow(notes: number): void {
+  if (firstRowSent) return;
+  firstRowSent = true;
+  post({ type: 'firstRow', notes });
+}
+
+/** What the phone's screen shows (drawer open, which screen), for the device tests' logs. */
+export function reportUi(state: Record<string, string | number | boolean | null>): void {
+  post({ type: 'ui', ...state });
+}

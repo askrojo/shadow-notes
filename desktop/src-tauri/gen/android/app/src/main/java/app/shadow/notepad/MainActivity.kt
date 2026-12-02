@@ -40,14 +40,15 @@ class MainActivity : TauriActivity() {
             startActivity(Intent(intent).setClass(this, AccessActivity::class.java))
         }
         Storage.setEnv(this)
+        // The storage bridge for Rust, started here on the main thread (plan C2), and
+        // before the Rust app starts: it opens the picked folder through it.
+        if (ok) SafNative.start(this)
         super.onCreate(savedInstanceState)
         if (!ok) {
             finish()
             return
         }
         shell.onCreate()
-        // The storage bridge for Rust, started here on the main thread (plan C2).
-        SafNative.start(this)
         SyncWorker.schedule(this)
         take(intent)
         takePair(intent)

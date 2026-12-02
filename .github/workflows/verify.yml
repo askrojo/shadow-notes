@@ -12,13 +12,13 @@ on:
       milestone:
         description: 'Milestones, for example M0 M1'
         type: string
-        default: M0 M1 M2 M3
+        default: M0 M1 M2 M3 M4
 
 permissions:
   contents: read
 
 env:
-  M: ${{ inputs.milestone || 'M0 M1 M2 M3' }}
+  M: ${{ inputs.milestone || 'M0 M1 M2 M3 M4' }}
   NDK_VERSION: 30.0.16248370
 
 jobs:
@@ -103,6 +103,11 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - run: npm ci
+        working-directory: desktop
+      # The phone app's screens in a browser (M4 on): the phone job runs them.
+      - name: Playwright's browser
+        if: matrix.all
+        run: npx playwright install --with-deps chromium > /dev/null
         working-directory: desktop
       - name: Let the emulator use hardware acceleration
         run: |

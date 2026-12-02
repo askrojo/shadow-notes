@@ -1,6 +1,8 @@
 package app.shadow.android
 
 import android.content.res.Configuration
+import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import android.view.HapticFeedbackConstants
 import android.webkit.WebView
@@ -121,6 +123,18 @@ class WebShell(private val activity: ComponentActivity) {
                 applyBars()
             }
             "haptic" -> haptic(msg.optString("kind"))
+            // Home's first row is on screen: how long since the process started (the
+            // plan's cold-start check reads this line).
+            "firstRow" -> {
+                val ms = SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()
+                Last.firstRowMs = ms
+                Log.i(HOME_TAG, "first row after $ms ms (cold start, ${msg.optInt("notes")} notes)")
+            }
+            // What the screen shows (drawer open, which screen), for the device tests.
+            "ui" -> {
+                Last.ui = msg
+                Log.i(HOME_TAG, "ui $msg")
+            }
             else -> return false
         }
         return true
@@ -175,9 +189,14 @@ class WebShell(private val activity: ComponentActivity) {
         /** What the page's <html> holds after the last push ("24px 0px 48px 0px 0px page"). */
         @Volatile var applied: String? = null
         @Volatile var lightBars: Boolean? = null
+        /** Milliseconds from process start to Home's first row, for this process. */
+        @Volatile var firstRowMs: Long? = null
+        /** The page's last report of what it shows: {"drawer": bool, "screen": "home"|"note"|..., ...}. */
+        @Volatile var ui: JSONObject? = null
     }
 
     companion object {
         const val TAG = "shadow-shell"
+        const val HOME_TAG = "shadow-home"
     }
 }

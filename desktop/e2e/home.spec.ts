@@ -1,0 +1,191 @@
+// Plan M4 "Done when": Playwright at all four viewports covers grouping, two-pane
+// selection, the empty state, Undo and folder delete. Each test runs in every
+// project of playwright.config.ts and checks what that window width should show
+// (plan W4: under 600 one pane, 600-839 one centred column, 840 and up two panes).
+
+import { test, expect, type Page } from '@playwright/test';
+
+const twoPane = (page: Page) => (page.viewportSize()?.width ?? 0) >= 840;
+
+async function openHome(page: Page, seed = 'demo') {
+  await page.goto(`/?mobile&seed=${seed}`);
+  await expect(page.locator('.ph-home')).toBeVisible();
+}
+
+/**
+ * The list's headings and notes, top to bottom, as "# Heading" and paths. The list
+ * only draws what is near the screen, so this scrolls through it.
+ */
+async function listOrder(page: Page): Promise<string[]> {
+  const seen = new Map<number, string>();
+  const list = page.locator('[data-test=list]');
+  const { scrollHeight, clientHeight } = await list.evaluate((el) => ({ scrollHeight: el.scrollHeight, clientHeight: el.clientHeight }));
+  for (let top = 0; ; top += clientHeight) {
+    await list.evaluate((el, t) => (el.scrollTop = t), top);
+    await page.waitForTimeout(60);
+    const got = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('.ph-group, .ph-slot')].map((el) => [
+        parseFloat(el.style.top),
+        el.classList.contains('ph-group') ? `# ${el.textContent}` : el.querySelector<HTMLElement>('.ph-row')!.dataset.path!,
+      ] as const),
+    );
+    for (const [t, what] of got) seen.set(t, what);
+    if (top + clientHeight >= scrollHeight) break;
+  }
+  await list.evaluate((el) => (el.scrollTop = 0));
+  await page.waitForTimeout(60);
+  return [...seen.entries()].sort((a, b) => a[0] - b[0]).map(([, w]) => w);
+}
+
+const row = (page: Page, path: string) => page.locator(`.ph-row[data-path="${path}"]`);
+
+async function swipeLeft(page: Page, path: string) {
+  const box = (await row(page, path).boundingBox())!;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + box.width - 20, y);
+  await page.mouse.down();
+  for (let i = 1; i <= 10; i++) await page.mouse.move(box.x + box.width - 20 - (box.width * 0.7 * i) / 10, y);
+  await page.mouse.up();
+}
+
+test('grouping: notes newest first under Today, Yesterday, This week, then months', async ({ page }) => {
+  await openHome(page);
+  const order = await listOrder(page);
+  const headings = order.filter((x) => x.startsWith('# '));
+  expect(headings.slice(0, 3)).toEqual(['# Today', '# Yesterday', '# This week']);
+  expect(headings.length).toBeGreaterThanOrEqual(5);
+  expect(new Set(headings).size).toBe(headings.length);
+  const under = (heading: string) => {
+    const i = order.indexOf(`# ${heading}`);
+    const next = order.findIndex((x, j) => j > i && x.startsWith('# '));
+    return order.slice(i + 1, next < 0 ? undefined : next);
+  };
+  expect(under('Today')).toEqual(['Personal/Groceries.md', 'Inbox/How to price a SaaS product.md']);
+  expect(under('Yesterday')).toEqual(['Work/Client call Ramme site.md', 'Ideas/Book ideas.md']);
+  expect(under('This week')).toEqual(['Welcome to shadow notes.md', 'Inbox/Podcast to try.md']);
+  expect(order.slice(-1)).toEqual(['Work/Old plan.md']);
+  // Each row: title, time, a line of its text, and its folder.
+  const groceries = row(page, 'Personal/Groceries.md');
+  await expect(groceries.locator('.t b')).toHaveText('Groceries');
+  await expect(groceries.locator('.x')).toHaveText('Milk, Eggs, Coffee beans, Basil');
+  await expect(groceries.locator('.ph-tag')).toHaveText('Personal');
+  // The agent files are not listed.
+  await expect(page.locator('.ph-row[data-path="AGENTS.md"]')).toHaveCount(0);
+  // A chip shows one folder, without the folder tags.
+  await page.getByRole('tab', { name: 'Work' }).click();
+  expect((await listOrder(page)).filter((x) => !x.startsWith('# '))).toEqual(['Work/Client call Ramme site.md', 'Work/Roadmap.md', 'Work/Old plan.md']);
+  await expect(page.locator('.ph-tag')).toHaveCount(0);
+  await page.screenshot({ path: `../out/M4/playwright-${test.info().project.name}-home.png` });
+});
+
+test('two-pane selection: the note opens beside the list from 840dp, else on its own', async ({ page }) => {
+  await openHome(page);
+  const w = page.viewportSize()!.width;
+  if (twoPane(page)) {
+    await expect(page.locator('[data-test=select]')).toHaveText('Select a note or start a new one.');
+    await row(page, 'Ideas/Book ideas.md').click();
+    await expect(page.locator('.ph-pane-note .title')).toHaveValue('Book ideas');
+    await expect(row(page, 'Ideas/Book ideas.md')).toHaveClass(/sel/);
+    await expect(page.locator('.ph-pane-list .ph-home')).toBeVisible();
+    // Another note replaces it; the list stays.
+    await row(page, 'Work/Roadmap.md').click();
+    await expect(page.locator('.ph-pane-note .title')).toHaveValue('Roadmap');
+    await expect(row(page, 'Work/Roadmap.md')).toHaveClass(/sel/);
+    await expect(row(page, 'Ideas/Book ideas.md')).not.toHaveClass(/sel/);
+    // Back never clears the note in two panes: it leaves the app instead.
+    expect(await page.evaluate(() => (window as unknown as { __shadowBack: () => boolean }).__shadowBack())).toBe(false);
+    await expect(page.locator('.ph-pane-note .title')).toHaveValue('Roadmap');
+  } else {
+    await expect(page.locator('[data-test=select]')).toHaveCount(0);
+    await row(page, 'Ideas/Book ideas.md').click();
+    await expect(page.locator('.title')).toHaveValue('Book ideas');
+    await expect(page.locator('.ph-home')).toHaveCount(0);
+    if (w >= 600) {
+      // One centred column, at most 640 wide.
+      const col = (await page.locator('.ph-col').boundingBox())!;
+      expect(col.width).toBeLessThanOrEqual(641);
+      expect(Math.abs(col.x - (w - col.width) / 2)).toBeLessThan(2);
+    }
+    // Back: to Home.
+    expect(await page.evaluate(() => (window as unknown as { __shadowBack: () => boolean }).__shadowBack())).toBe(true);
+    await expect(page.locator('.ph-home')).toBeVisible();
+    expect(await page.evaluate(() => (window as unknown as { __shadowBack: () => boolean }).__shadowBack())).toBe(false);
+  }
+  await page.screenshot({ path: `../out/M4/playwright-${test.info().project.name}-selection.png` });
+});
+
+test('empty state: no notes, and an empty folder', async ({ page }) => {
+  await openHome(page, 'empty');
+  await expect(page.locator('[data-test=empty]')).toContainText('No notes yet');
+  await expect(page.locator('.ph-row')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'New note' })).toBeVisible();
+  await page.screenshot({ path: `../out/M4/playwright-${test.info().project.name}-empty.png` });
+  await openHome(page);
+  await page.getByRole('tab', { name: 'Empty folder' }).click();
+  await expect(page.locator('[data-test=empty]')).toContainText('Nothing in Empty folder yet');
+});
+
+test('Undo: a note swiped left goes to Trash and Undo brings it back', async ({ page }) => {
+  await openHome(page);
+  await swipeLeft(page, 'Personal/Groceries.md');
+  await expect(row(page, 'Personal/Groceries.md')).toHaveCount(0);
+  const snack = page.locator('.ph-snack');
+  await expect(snack).toContainText('Moved “Groceries” to Trash.');
+  await page.screenshot({ path: `../out/M4/playwright-${test.info().project.name}-undo.png` });
+  await snack.getByRole('button', { name: 'Undo' }).click();
+  await expect(row(page, 'Personal/Groceries.md')).toHaveCount(1);
+  await expect(page.locator('.ph-snack')).toContainText('Restored “Groceries”.');
+  expect((await listOrder(page)).indexOf('Personal/Groceries.md')).toBe(1);
+  // A short drag snaps back and trashes nothing.
+  const box = (await row(page, 'Ideas/Book ideas.md').boundingBox())!;
+  await page.mouse.move(box.x + box.width - 20, box.y + 30);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 60, box.y + 30, { steps: 4 });
+  await page.mouse.up();
+  await expect(row(page, 'Ideas/Book ideas.md')).toHaveCount(1);
+});
+
+test('folder delete: press and hold a folder in the drawer, its notes go to Trash, Undo restores them', async ({ page }) => {
+  await openHome(page);
+  await page.locator('[data-test=menu]').click();
+  const drawer = page.locator('[data-test=drawer]');
+  await expect(drawer).toHaveClass(/open/);
+  await page.waitForTimeout(400); // the slide-in
+  const work = drawer.locator('[data-folder="Work"]');
+  await expect(work).toContainText('3');
+  await work.scrollIntoViewIfNeeded();
+  const box = (await work.boundingBox())!;
+  await page.mouse.move(box.x + 60, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(800);
+  await page.mouse.up();
+  const sheet = page.locator('.ph-sheet');
+  await expect(sheet).toContainText('Delete “Work”?');
+  await expect(sheet).toContainText('its 3 notes go to Trash');
+  await page.screenshot({ path: `../out/M4/playwright-${test.info().project.name}-folder-delete.png` });
+  await sheet.getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByRole('tab', { name: 'Work' })).toHaveCount(0);
+  expect((await listOrder(page)).filter((p) => p.startsWith('Work/'))).toEqual([]);
+  await expect(page.locator('.ph-snack')).toContainText('Moved “Work” and its 3 notes to Trash.');
+  await page.locator('.ph-snack').getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByRole('tab', { name: 'Work' })).toHaveCount(1);
+  await expect.poll(async () => (await listOrder(page)).filter((p) => p.startsWith('Work/')).length).toBe(3);
+});
+
+test('drawer: opens only from ☰ and Back closes it first', async ({ page }) => {
+  await openHome(page);
+  const drawer = page.locator('[data-test=drawer]');
+  // A swipe in from the left edge does nothing.
+  const h = page.viewportSize()!.height;
+  await page.mouse.move(2, h / 2);
+  await page.mouse.down();
+  await page.mouse.move(260, h / 2, { steps: 8 });
+  await page.mouse.up();
+  await expect(drawer).not.toHaveClass(/open/);
+  await page.locator('[data-test=menu]').click();
+  await expect(drawer).toHaveClass(/open/);
+  await page.screenshot({ path: `../out/M4/playwright-${test.info().project.name}-drawer.png` });
+  expect(await page.evaluate(() => (window as unknown as { __shadowBack: () => boolean }).__shadowBack())).toBe(true);
+  await expect(drawer).not.toHaveClass(/open/);
+  expect(await page.evaluate(() => (window as unknown as { __shadowBack: () => boolean }).__shadowBack())).toBe(false);
+});

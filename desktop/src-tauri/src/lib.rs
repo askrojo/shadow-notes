@@ -3,8 +3,11 @@
 mod attachments;
 mod browsers;
 mod capture;
+mod folder;
 mod preview;
 mod share;
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+mod store;
 mod sync;
 mod update;
 mod vault;
@@ -17,93 +20,102 @@ use tauri_plugin_opener::OpenerExt;
 use vault::{Entry, Hit, Result, Saved, Trashed, Vault};
 
 type V<'a> = State<'a, Arc<Vault>>;
+/// The notes folder as the page uses it: the folder on disk, or on Android the
+/// picked folder through the Storage trait (see folder.rs).
+type F<'a> = State<'a, Arc<dyn folder::Folder>>;
 type Sync<'a> = State<'a, Arc<sync::Engine>>;
 
 // Commands marked `async` run off the main thread, so reading a big folder or
 // searching many notes never freezes the window.
 
 #[tauri::command]
-fn vault_info(v: V) -> String {
-    v.root().to_string_lossy().into_owned()
+fn vault_info(v: F) -> String {
+    v.info()
+}
+
+/// Every note with a line of its text, and every folder, for Home.
+#[tauri::command(async)]
+fn home_list(v: F) -> Result<folder::Home> {
+    v.home()
 }
 
 #[tauri::command(async)]
-fn list_tree(v: V) -> Result<Vec<Entry>> {
+fn list_tree(v: F) -> Result<Vec<Entry>> {
     v.tree()
 }
 
 #[tauri::command(async)]
-fn read_note(v: V, path: String) -> Result<String> {
+fn read_note(v: F, path: String) -> Result<String> {
     v.read_note(&path)
 }
 
 #[tauri::command(async)]
-fn note_modified(v: V, path: String) -> Result<u64> {
+fn note_modified(v: F, path: String) -> Result<u64> {
     v.note_modified(&path)
 }
 
 #[tauri::command(async)]
-fn write_note(v: V, path: String, content: String, expected: Option<String>) -> Result<Saved> {
+fn write_note(v: F, path: String, content: String, expected: Option<String>) -> Result<Saved> {
     v.write_note(&path, &content, expected.as_deref())
 }
 
 #[tauri::command(async)]
-fn trash_copy(v: V, path: String, content: String) -> Result<()> {
+fn trash_copy(v: F, path: String, content: String) -> Result<()> {
     v.trash_copy(&path, &content)
 }
 
 #[tauri::command(async)]
-fn create_note(v: V, folder: String, title: String) -> Result<String> {
+fn create_note(v: F, folder: String, title: String) -> Result<String> {
     v.create_note(&folder, &title)
 }
 
 #[tauri::command(async)]
-fn create_folder(v: V, parent: String, name: String) -> Result<String> {
+fn create_folder(v: F, parent: String, name: String) -> Result<String> {
     v.create_folder(&parent, &name)
 }
 
 #[tauri::command(async)]
-fn rename_entry(v: V, path: String, name: String) -> Result<String> {
+fn rename_entry(v: F, path: String, name: String) -> Result<String> {
     v.rename(&path, &name)
 }
 
 #[tauri::command(async)]
-fn move_entry(v: V, path: String, folder: String) -> Result<String> {
+fn move_entry(v: F, path: String, folder: String) -> Result<String> {
     v.move_to(&path, &folder)
 }
 
 #[tauri::command(async)]
-fn search_notes(v: V, query: String) -> Result<Vec<Hit>> {
+fn search_notes(v: F, query: String) -> Result<Vec<Hit>> {
     v.search(&query, 50)
 }
 
 #[tauri::command(async)]
-fn list_trash(v: V) -> Result<Vec<Trashed>> {
+fn list_trash(v: F) -> Result<Vec<Trashed>> {
     v.trash()
 }
 
 #[tauri::command(async)]
-fn restore_entry(v: V, id: String) -> Result<String> {
+fn restore_entry(v: F, id: String) -> Result<String> {
     v.restore(&id)
 }
 
 #[tauri::command(async)]
-fn delete_forever(v: V, id: String) -> Result<()> {
+fn delete_forever(v: F, id: String) -> Result<()> {
     v.delete_forever(&id)
 }
 
 #[tauri::command(async)]
-fn empty_trash(v: V) -> Result<()> {
+fn empty_trash(v: F) -> Result<()> {
     v.empty_trash()
 }
 
 #[tauri::command(async)]
-fn delete_entry(v: V, path: String) -> Result<()> {
+fn delete_entry(v: F, path: String) -> Result<()> {
     v.delete(&path)
 }
 
 #[tauri::command(async)]
-fn discard_entry(v: V, path: String) -> Result<bool> {
+fn discard_entry(v: F, path: String) -> Result<bool> {
     v.discard(&path)
 }
 
@@ -466,6 +478,32 @@ pub fn run() {
             let vault = Arc::new(settle("open the notes folder", || Vault::open(root.clone()))?);
             // Wi-Fi sync. What it remembers lives in the app's own data folder.
             let data = std::env::var_os("SHADOW_DATA").map(PathBuf::from).or_else(|| app.path().app_data_dir().ok()).ok_or("no data folder")?;
+            // The notes as the page sees them. On Android: the folder the person
+            // picked, through SafStorage (it has no file path the app may use).
+            #[cfg(target_os = "android")]
+            let notes: Arc<dyn folder::Folder> = {
+                let tree = std::env::var("SHADOW_TREE").unwrap_or_default();
+                if tree.is_empty() {
+                    return Err("no notes folder was picked".into());
+                }
+                let storage = settle("open the picked notes folder", || shadow_android::saf::SafStorage::new(&tree, ""))?;
+                let handle = app.handle().clone();
+                let label = tree.rsplit("%3A").next().map(|p| p.replace("%2F", "/")).unwrap_or_default();
+                Arc::new(settle("open the picked notes folder", || {
+                    let handle = handle.clone();
+                    store::StoreFolder::open(
+                        Arc::new(storage.clone()),
+                        label.clone(),
+                        Some(data.join("home-index.json")),
+                        Box::new(move || {
+                            let _ = handle.emit("home-previews", ());
+                        }),
+                    )
+                })?)
+            };
+            #[cfg(not(target_os = "android"))]
+            let notes: Arc<dyn folder::Folder> = vault.clone();
+            app.manage(notes);
             let handle = app.handle().clone();
             let engine = sync::Engine::new(
                 vault.clone(),
@@ -529,6 +567,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             vault_info,
+            home_list,
             list_tree,
             read_note,
             note_modified,

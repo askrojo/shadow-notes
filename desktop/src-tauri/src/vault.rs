@@ -52,6 +52,16 @@ pub struct Hit {
     pub snippet: String,
 }
 
+impl Hit {
+    pub(crate) fn new(rank: u8, path: String, title: String, snippet: String) -> Self {
+        Self { rank, path, title, snippet }
+    }
+    /// Search order: name matches first, then by title.
+    pub(crate) fn order(&self) -> (u8, String) {
+        (self.rank, self.title.to_lowercase())
+    }
+}
+
 pub type Result<T> = std::result::Result<T, String>;
 
 fn err<E: std::fmt::Display>(e: E) -> String {
@@ -604,7 +614,7 @@ pub struct Trashed {
 }
 
 impl Trashed {
-    fn new(id: String, original: String, is_dir: bool, deleted_at: u64) -> Self {
+    pub(crate) fn new(id: String, original: String, is_dir: bool, deleted_at: u64) -> Self {
         let kind = if is_dir { Kind::Folder } else { Kind::Note };
         Self { id, original, kind, deleted_at }
     }
@@ -639,7 +649,7 @@ pub fn read_text(path: &Path) -> Result<String> {
     decode(&fs::read(path).map_err(err)?)
 }
 
-fn decode(bytes: &[u8]) -> Result<String> {
+pub(crate) fn decode(bytes: &[u8]) -> Result<String> {
     let utf16 = |be: bool| {
         let units = bytes[2..]
             .chunks(2)
@@ -699,7 +709,7 @@ pub(crate) fn collect_notes(entries: &[Entry], out: &mut Vec<String>) {
     }
 }
 
-fn snippet_around(text: &str, word: &str) -> String {
+pub(crate) fn snippet_around(text: &str, word: &str) -> String {
     let line = text
         .lines()
         .find(|l| l.to_lowercase().contains(word))
