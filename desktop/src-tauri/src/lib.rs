@@ -224,6 +224,28 @@ fn show_extension_folder(app: tauri::AppHandle) -> Result<()> {
     app.opener().reveal_item_in_dir(&manifest).map_err(|e| e.to_string())
 }
 
+/// Runs a start-up step, saying which one failed. On Android it tries a few more
+/// times first: right after the folder picker (and the starter note) wrote to the
+/// notes folder, the app's own view of shared storage can briefly say a file or
+/// folder that is there doesn't exist.
+fn settle<T, E: std::fmt::Display>(what: &str, mut step: impl FnMut() -> std::result::Result<T, E>) -> std::result::Result<T, String> {
+    let tries = if cfg!(target_os = "android") { 10 } else { 1 };
+    let mut last = String::new();
+    for attempt in 1..=tries {
+        match step() {
+            Ok(v) => return Ok(v),
+            Err(e) => {
+                last = e.to_string();
+                eprintln!("shadow notes: could not {what} (try {attempt} of {tries}): {last}");
+                if attempt < tries {
+                    std::thread::sleep(std::time::Duration::from_millis(300));
+                }
+            }
+        }
+    }
+    Err(format!("could not {what}: {last}"))
+}
+
 /// `SHADOW_DIR` overrides the location; otherwise the vault is `Documents/Shadow`.
 /// The browser helper, which runs without the app, uses the same rule.
 fn default_vault_root() -> PathBuf {
@@ -440,7 +462,8 @@ pub fn run() {
                 .build(),
         )
         .setup(|app| {
-            let vault = Arc::new(Vault::open(default_vault_root())?);
+            let root = default_vault_root();
+            let vault = Arc::new(settle("open the notes folder", || Vault::open(root.clone()))?);
             // Wi-Fi sync. What it remembers lives in the app's own data folder.
             let data = std::env::var_os("SHADOW_DATA").map(PathBuf::from).or_else(|| app.path().app_data_dir().ok()).ok_or("no data folder")?;
             let handle = app.handle().clone();
@@ -455,7 +478,8 @@ pub fn run() {
                         let _ = handle.emit("sync-paired", name);
                     }
                 }),
-            )?;
+            )
+            .map_err(|e| format!("could not start sync: {e}"))?;
             // Agents edit the folder directly; tell the page whenever something
             // changes, and let the other devices know.
             let handle = app.handle().clone();
