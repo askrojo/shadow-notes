@@ -101,11 +101,11 @@ jobs:
         if: always()
         run: |
           cat "out/$M/results.md" 2>/dev/null || echo "no results"
-          # Small copies of the screenshots, readable from the log without downloading.
+          # The screenshots as text too, readable from the log without downloading.
           for f in out/"$M"/*.png; do
             [ -f "$f" ] || continue
-            echo "-- screenshot $(basename "$f") (jpeg, base64):"
-            convert "$f" -resize 270x -quality 60 jpg:- | base64 -w 0; echo
+            echo "-- screenshot $(basename "$f") (png, base64):"
+            base64 -w 0 "$f"; echo
           done
       - uses: actions/upload-artifact@v4
         if: always()
