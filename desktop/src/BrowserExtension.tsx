@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Copy, FolderOpen, Check, X } from 'lucide-react';
-import { vault, type BrowserExtension as Status } from './vault';
+import { vault, openLink, type BrowserExtension as Status } from './vault';
 
 /**
  * How to add the shadow notes extension to Chrome, Edge or Brave, and whether the
@@ -62,9 +62,9 @@ export function BrowserExtension({ onClose }: { onClose: () => void }) {
         </div>
 
         {status?.storeUrl ? (
-          <a className="ext-btn primary" href={status.storeUrl} target="_blank" rel="noreferrer">
+          <button className="ext-btn primary" onClick={() => void openLink(status.storeUrl!)}>
             Get it from the Chrome Web Store
-          </a>
+          </button>
         ) : (
           <ol className="ext-steps">
             <li>

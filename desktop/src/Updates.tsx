@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Check, Download, X } from 'lucide-react';
-import { vault, type Update } from './vault';
+import { vault, openLink, type Update } from './vault';
 
 type State =
   | { step: 'checking' }
@@ -53,7 +53,7 @@ export function Updates({
     setState({ step: 'installing', update });
     try {
       await onBeforeInstall().catch(() => undefined);
-      await vault.installUpdate(update.url);
+      await vault.installUpdate();
     } catch (e) {
       setState({ step: 'failed', message: String(e), update });
     }
@@ -117,9 +117,9 @@ export function Updates({
               <button className="ext-btn" onClick={() => setState({ step: 'checking' })}>
                 Try again
               </button>
-              <a className="ext-btn" href="https://shadownotes.co" target="_blank" rel="noreferrer">
+              <button className="ext-btn" onClick={() => void openLink('https://shadownotes.co')}>
                 Download from shadownotes.co
-              </a>
+              </button>
             </div>
           </>
         )}

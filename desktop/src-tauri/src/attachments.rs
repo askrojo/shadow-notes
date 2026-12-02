@@ -40,6 +40,26 @@ pub fn is_runnable(path: &Path) -> bool {
     RUNNABLE.contains(&ext.as_str())
 }
 
+/// Marks a file saved from the web as downloaded from the internet (the
+/// `Zone.Identifier` stream browsers write), so Windows warns before it runs
+/// anything in it and Office opens it in Protected View. Nothing on other systems.
+pub fn mark_from_web(path: &Path, src: &str, page: &str) {
+    if !cfg!(windows) {
+        return;
+    }
+    let web = |u: &str| u.starts_with("https://") || u.starts_with("http://");
+    let mut zone = String::from("[ZoneTransfer]\r\nZoneId=3\r\n");
+    if web(page) {
+        zone.push_str(&format!("ReferrerUrl={}\r\n", page.replace(['\r', '\n'], "")));
+    }
+    if web(src) {
+        zone.push_str(&format!("HostUrl={}\r\n", src.replace(['\r', '\n'], "")));
+    }
+    let mut stream = path.as_os_str().to_owned();
+    stream.push(":Zone.Identifier");
+    let _ = fs::write(stream, zone);
+}
+
 /// Year and month (UTC) for a time in seconds since 1970.
 fn year_month(secs: u64) -> (i64, u32) {
     // Howard Hinnant's days-to-civil.
@@ -421,7 +441,8 @@ pub fn stash(v: &Vault, abs: &Path, slot: &Path) {
 /// were (unless something new has taken that name).
 pub fn unstash(v: &Vault, slot: &Path) {
     let base = slot.join(TRASHED_ATTACHMENTS);
-    if !base.is_dir() {
+    // A link here could bring files in from anywhere on the computer.
+    if !fs::symlink_metadata(&base).map(|m| m.is_dir()).unwrap_or(false) {
         return;
     }
     fn walk(dir: &Path, out: &mut Vec<PathBuf>) {

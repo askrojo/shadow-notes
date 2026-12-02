@@ -161,9 +161,13 @@ fn check_update(app: tauri::AppHandle) -> Result<update::Update> {
 }
 
 /// Downloads the newer version's installer, starts it and closes the app; the
-/// installer upgrades it in place and opens it again.
+/// installer upgrades it in place and opens it again. Where the installer comes
+/// from is asked of GitHub again here, never taken from the page, so nothing in
+/// the window can make the app download and run another program.
 #[tauri::command(async)]
-fn install_update(app: tauri::AppHandle, url: String) -> Result<()> {
+fn install_update(app: tauri::AppHandle) -> Result<()> {
+    let found = update::check(&app.package_info().version.to_string())?;
+    let url = found.url.filter(|_| found.available).ok_or("there is no newer version to install")?;
     let installer = update::download(&url)?;
     update::run(&installer)?;
     app.exit(0);
@@ -259,7 +263,10 @@ fn allow_navigation(webview: &Webview<Wry>, url: &Url) -> bool {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_opener::init())
+        // The plugin's page script would open any `target="_blank"` link on a plain
+        // click, links in notes included. Links open only through openLink() in
+        // vault.ts (Ctrl+click or the link bar), which checks them first.
+        .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
         .plugin(
             tauri::plugin::Builder::<Wry>::new("navigation-guard")
                 .on_navigation(allow_navigation)
