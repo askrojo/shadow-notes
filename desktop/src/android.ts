@@ -19,15 +19,17 @@ function bridge(): Bridge | null {
 
 /**
  * Calls `handler` for everything shared with the app: what opened it, and anything
- * shared while it runs. Returns a function that stops it.
+ * shared while it runs. `onPair` runs when the person came through onboarding's
+ * "I use shadow notes on my computer", to open pairing. Returns a function that stops it.
  */
-export function onShare(handler: (s: Shared) => void): () => void {
+export function onShare(handler: (s: Shared) => void, onPair?: () => void): () => void {
   const b = isAndroid ? bridge() : null;
   if (!b) return () => {};
   b.onmessage = (e) => {
     try {
-      const msg = JSON.parse(e.data) as { type: string; share?: Shared | null };
+      const msg = JSON.parse(e.data) as { type: string; share?: Shared | null; pair?: boolean };
       if (msg.type === 'share' && msg.share) handler(msg.share);
+      if (msg.type === 'share' && msg.pair) onPair?.();
     } catch {
       /* not for us */
     }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Trash2, RotateCcw, X, Sun, Moon, FileText, Folder, Settings, Globe, Sparkles, Keyboard, RefreshCw, MonitorSmartphone, Link2 } from 'lucide-react';
-import { isMobile, linkCardsOn, setLinkCards } from './platform';
+import { isAndroid, isMobile, linkCardsOn, setLinkCards } from './platform';
 import { parentOf, titleOf, type Trashed } from './vault';
 import { currentTheme, applyTheme, type Theme } from './theme';
 import { BrowserExtension } from './BrowserExtension';
@@ -200,7 +200,7 @@ function SettingsMenu({
         <div className="menu settings-menu" role="menu">
           {item(MonitorSmartphone, 'Sync devices', onShowSync)}
           {!isMobile && item(Globe, 'Browser extension', () => setExtension(true))}
-          {item(Sparkles, 'Welcome tour', onShowWelcome)}
+          {!isAndroid && item(Sparkles, 'Welcome tour', onShowWelcome)}
           {!isMobile && item(Keyboard, 'Keyboard shortcuts', onShowShortcuts, <kbd className="menu-kbd">Ctrl /</kbd>)}
           {isMobile &&
             item(

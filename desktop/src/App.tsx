@@ -13,7 +13,7 @@ import { type Update, vault, parentOf, titleOf, isPreview, revealWindow, changed
 import { linkTarget, resolveWikilink } from './wikilinks';
 import { syncTitleBar } from './theme';
 import { saveFiles, filesOf, markdownFor, cardFor, screenshotName, type CardContent } from './media';
-import { isMobile } from './platform';
+import { isAndroid, isMobile } from './platform';
 import { MobileBar } from './MobileBar';
 import { SyncPanel } from './SyncPanel';
 import { ConflictBar } from './ConflictBar';
@@ -173,7 +173,8 @@ export default function App() {
     handle.addEventListener('pointerup', up);
     handle.addEventListener('pointercancel', up);
   };
-  const [welcome, setWelcome] = useState(() => !welcomeSeen());
+  // On Android the native onboarding (AccessActivity) replaces the tour.
+  const [welcome, setWelcome] = useState(() => !isAndroid && !welcomeSeen());
   // The phone's sidebar slides over the note.
   const [drawer, setDrawer] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
@@ -763,7 +764,7 @@ export default function App() {
       (e) => setNotice(`Couldn't save what was shared: ${String(e)}`),
     );
   };
-  useEffect(() => onShare((s) => shareRef.current(s)), []);
+  useEffect(() => onShare((s) => shareRef.current(s), () => setSyncOpen(true)), []);
   const backRef = useRef<() => boolean>(() => false);
   backRef.current = () => {
     if (searching) setSearching(false);

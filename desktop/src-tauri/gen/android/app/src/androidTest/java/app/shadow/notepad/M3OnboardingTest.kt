@@ -220,6 +220,8 @@ class M3OnboardingTest {
         assertEquals("primary:Documents/Shadow", DocumentsContract.getTreeDocumentId(FolderGrant.tree(ctx)!!))
         waitForHome("the first pick")
         shot("4-home")
+        // The native onboarding replaces the web page's old welcome tour.
+        assertTrue("the old welcome tour shows over Home", !device.hasObject(text("your notes are plain files")))
         Log.i(TAG, "PASS fresh install: Welcome, Folder access, picker, Home")
 
         val files = ls("/sdcard/Documents/Shadow")
