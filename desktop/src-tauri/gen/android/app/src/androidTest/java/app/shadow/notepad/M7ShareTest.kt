@@ -16,6 +16,7 @@ import androidx.core.content.FileProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Configurator
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
@@ -343,12 +344,17 @@ class M7ShareTest {
             clipData = ClipData.newRawUri("", uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        waitFor("Saving to Inbox", text("saving to inbox"), text("saved to inbox"))
+        // While the copy runs, the progress bar moves every 100 ms, so the screen is never
+        // idle and each UiAutomator lookup would wait out its 10 s idle timeout first.
+        val idle = Configurator.getInstance().waitForIdleTimeout
+        Configurator.getInstance().waitForIdleTimeout = 300
+        waitFor("Saving to Inbox", text("saving to inbox|saved to inbox"), timeout = 60_000)
         if (device.hasObject(text("saving to inbox"))) {
             device.wait(Until.hasObject(text("[0-9]+ MB of 200 MB")), 10_000)
             shot("8-saving-video")
         }
         waitSaved("a 200 MB video", timeout = 180_000)
+        Configurator.getInstance().waitForIdleTimeout = idle
         val ms = SystemClock.elapsedRealtime() - started
         running.set(false)
         watcher.join()
