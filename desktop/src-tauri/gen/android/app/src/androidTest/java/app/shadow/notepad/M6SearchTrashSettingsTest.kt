@@ -142,6 +142,20 @@ class M6SearchTrashSettingsTest {
         Thread.sleep(1_000)
     }
 
+    /**
+     * The test runner finishes every activity after each test, so a test starts with the app
+     * in the background (its last page report is stale): open it again, then Back to Home.
+     */
+    private fun ensureHome() {
+        val front = resumed()
+        Log.i(TAG, "in front: $front")
+        if (!front.contains("MainActivity")) {
+            launchApp()
+            waitForHome("relaunch")
+        }
+        backToHome()
+    }
+
     /** Back until Home shows, with nothing over it. */
     private fun backToHome() {
         repeat(4) {
@@ -232,15 +246,7 @@ class M6SearchTrashSettingsTest {
 
     @Test
     fun test2_search() {
-        val front = resumed()
-        Log.i(TAG, "in front: $front; page: ${WebShell.Last.ui?.optString("screen")}")
-        sh("dumpsys activity activities").lines().filter { it.contains("Hist #") || it.contains("ResumedActivity") }
-            .forEach { Log.i(TAG, "  activities: ${it.trim()}") }
-        if (!front.contains("MainActivity") && WebShell.Last.ui?.optString("screen") != "home") {
-            launchApp()
-            waitForHome("relaunch")
-        }
-        backToHome()
+        ensureHome()
         search("launch")
         expect("searching launch did not find Work/Client call.md") { uiInt("hits") == 1 }
         Thread.sleep(800)
@@ -278,7 +284,7 @@ class M6SearchTrashSettingsTest {
 
     @Test
     fun test3_trashRestoreAndEmpty() {
-        backToHome()
+        ensureHome()
         val first = swipeFirstRow()
         assertTrue("$first is still in the folder after going to Trash", first !in notes())
         drawer("dTrash")
@@ -313,7 +319,7 @@ class M6SearchTrashSettingsTest {
 
     @Test
     fun test4_settingsThemeAndChangeFolder() {
-        backToHome()
+        ensureHome()
         drawer("dSettings")
         expect("Settings did not open") { WebShell.Last.ui?.optString("panel") == "settings" && uiString("folder")?.contains("Shadow") == true }
         Thread.sleep(800)
