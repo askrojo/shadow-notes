@@ -233,7 +233,9 @@ class M4HomeTest {
         Log.i(TAG, "note opened: ${ui("open")} on a ${ui("width")} window (${ui("screen")})")
         if (WebShell.Last.ui?.optString("screen") == "note") {
             device.pressBack()
-            assertTrue("Back from the note did not return to Home", waitUntil(5_000) { WebShell.Last.ui?.optString("screen") == "home" })
+            // The first Back may only close the keyboard (the editor has focus), as anywhere on Android.
+            if (!waitUntil(3_000) { WebShell.Last.ui?.optString("screen") == "home" }) device.pressBack()
+            assertTrue("Back from the note did not return to Home (ui: ${WebShell.Last.ui})", waitUntil(5_000) { WebShell.Last.ui?.optString("screen") == "home" })
             assertTrue("Back from the note left the app", resumed().contains("MainActivity"))
             Log.i(TAG, "PASS Back from a note returns to Home")
         }

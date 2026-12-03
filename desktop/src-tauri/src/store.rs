@@ -44,6 +44,7 @@ fn note_path(rel: &str) -> Result<()> {
 /// Told when the previews Home shows have been read (so it can show them).
 pub type Notify = Box<dyn Fn() + Send + Sync>;
 
+#[derive(Clone)]
 pub struct StoreFolder {
     inner: Arc<Inner>,
 }
@@ -58,6 +59,8 @@ struct Inner {
     /// Where the index is kept between launches (app-private storage).
     index_file: Option<PathBuf>,
     filling: AtomicBool,
+    /// Set by the first Home listing of this launch, which may come from the index.
+    listed: AtomicBool,
     notify: Notify,
 }
 
@@ -70,10 +73,14 @@ impl StoreFolder {
         if !recovered.is_empty() {
             eprintln!("shadow notes: finished {} interrupted save(s): {recovered:?}", recovered.len());
         }
-        if let Err(e) = trash::purge(s.as_ref(), Stamp::now().ms) {
-            eprintln!("shadow notes: could not empty old trash: {e}");
-        }
-        eprintln!("shadow notes: recovery and trash purge took {} ms", t.elapsed().as_millis());
+        eprintln!("shadow notes: recovery took {} ms", t.elapsed().as_millis());
+        // Emptying trash older than 30 days can wait: it isn't on the cold start's path.
+        let purge = s.clone();
+        let _ = std::thread::Builder::new().name("shadow-purge".into()).spawn(move || {
+            if let Err(e) = trash::purge(purge.as_ref(), Stamp::now().ms) {
+                eprintln!("shadow notes: could not empty old trash: {e}");
+            }
+        });
         let index = index_file
             .as_ref()
             .and_then(|f| std::fs::read(f).ok())
@@ -87,6 +94,7 @@ impl StoreFolder {
                 index: Mutex::new(index),
                 index_file,
                 filling: AtomicBool::new(false),
+                listed: AtomicBool::new(false),
                 notify,
             }),
         })
@@ -133,6 +141,30 @@ impl StoreFolder {
         match self.s().stat(dir).map_err(err)? {
             Some(e) if e.is_dir => Ok(()),
             _ => Err(format!("no such folder: {dir}")),
+        }
+    }
+
+    /// The rescan after a cold start showed `shown`: reads what is new and tells the
+    /// page when Home differs.
+    fn rescan(&self, shown: &home::Listing) {
+        let t = std::time::Instant::now();
+        let listing = match self.inner.index.lock().unwrap_or_else(|e| e.into_inner()).scan(self.s()) {
+            Ok(l) => l,
+            Err(e) => {
+                eprintln!("shadow notes: Home rescan failed: {e}");
+                return;
+            }
+        };
+        let same = Index::same(shown, &listing);
+        eprintln!(
+            "shadow notes: Home rescanned {} notes in {} ms ({})",
+            listing.notes.len(),
+            t.elapsed().as_millis(),
+            if same { "unchanged" } else { "changed" }
+        );
+        if !same {
+            self.fill_later(Index::stale(&listing));
+            (self.inner.notify)();
         }
     }
 
@@ -367,6 +399,20 @@ impl Folder for StoreFolder {
 
     fn home(&self) -> Result<Home> {
         let t = std::time::Instant::now();
+        // A cold start shows the last Home from the index at once (no storage
+        // call), rescans on a thread of its own and tells the page if anything changed.
+        if !self.inner.listed.swap(true, Ordering::SeqCst) {
+            let snap = self.inner.index.lock().unwrap_or_else(|e| e.into_inner()).snapshot();
+            if let Some(snap) = snap {
+                eprintln!("shadow notes: Home from the saved index: {} notes in {} ms; rescanning", snap.notes.len(), t.elapsed().as_millis());
+                let me = self.clone();
+                let shown = snap.clone();
+                let spawned = std::thread::Builder::new().name("shadow-rescan".into()).spawn(move || me.rescan(&shown));
+                if spawned.is_ok() {
+                    return Ok(Home { notes: snap.notes, folders: snap.folders });
+                }
+            }
+        }
         let listing = self.inner.index.lock().unwrap_or_else(|e| e.into_inner()).scan(self.s()).map_err(err)?;
         let stale = Index::stale(&listing);
         eprintln!(
@@ -500,10 +546,29 @@ mod tests {
         assert!(h.notes.iter().all(|r| r.preview.as_deref().is_some_and(|p| p.starts_with("line "))));
         // A restart: previews come from the saved index straight away.
         drop(f);
+        // A note added while the app was closed: the first listing (from the index)
+        // lacks it, the rescan behind it finds it and tells the page.
+        std::fs::write(dir.path().join("notes/Work/Outside.md"), "from an agent").unwrap();
         let s = Arc::new(FsStorage::new(dir.path().join("notes")).unwrap());
-        let f = StoreFolder::open(s, "t".into(), Some(dir.path().join("index.json")), Box::new(|| {})).unwrap();
+        let told = Arc::new(AtomicUsize::new(0));
+        let t2 = told.clone();
+        let f = StoreFolder::open(s, "t".into(), Some(dir.path().join("index.json")), Box::new(move || {
+            t2.fetch_add(1, Ordering::SeqCst);
+        }))
+        .unwrap();
         let h = f.home().unwrap();
+        assert_eq!(h.notes.len(), 5);
         assert!(h.notes.iter().all(|r| r.preview.is_some()));
+        for _ in 0..200 {
+            if told.load(Ordering::SeqCst) > 0 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(told.load(Ordering::SeqCst) > 0, "the rescan tells the page");
+        wait_for_previews(&f);
+        let h = f.home().unwrap();
+        assert_eq!(h.notes.len(), 6);
     }
 
     #[test]

@@ -1,3 +1,4 @@
+import './polyfills';
 import { StrictMode, lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { startShell, mark } from './android';

@@ -54,6 +54,12 @@ struct Cached {
 pub struct Index {
     v: u32,
     notes: HashMap<String, Cached>,
+    /// The folders the last scan found, and whether there was one: with them the
+    /// index can show the last Home at once on a cold start ([`Index::snapshot`]).
+    #[serde(default)]
+    folders: Vec<String>,
+    #[serde(default)]
+    scanned: bool,
 }
 
 /// True for the files Home lists: `.md`, any case.
@@ -99,7 +105,36 @@ impl Index {
         let present: std::collections::HashSet<&str> =
             out.notes.iter().map(|r| r.path.as_str()).collect();
         self.notes.retain(|p, _| present.contains(p.as_str()));
+        self.folders = out.folders.clone();
+        self.scanned = true;
         Ok(out)
+    }
+
+    /// Home as the last scan left it, every row with its preview, without touching
+    /// storage; None before the first scan. A cold start shows this while it rescans.
+    /// Notes whose preview was never read are missing until that rescan.
+    pub fn snapshot(&self) -> Option<Listing> {
+        if !self.scanned {
+            return None;
+        }
+        let mut notes: Vec<Row> = self
+            .notes
+            .iter()
+            .map(|(path, c)| Row { path: path.clone(), modified: c.m, size: c.s, preview: Some(c.p.clone()) })
+            .collect();
+        notes.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| a.path.cmp(&b.path)));
+        Some(Listing { notes, folders: self.folders.clone() })
+    }
+
+    /// True when `fresh` (a scan) shows what `shown` (a snapshot) did: the same
+    /// folders and the same notes, each unchanged and with its preview.
+    pub fn same(shown: &Listing, fresh: &Listing) -> bool {
+        let key = |l: &Listing| {
+            let mut v: Vec<(String, i64, u64)> = l.notes.iter().map(|r| (r.path.clone(), r.modified, r.size)).collect();
+            v.sort();
+            v
+        };
+        shown.folders == fresh.folders && fresh.notes.iter().all(|r| r.preview.is_some()) && key(shown) == key(fresh)
     }
 
     /// The rows of `listing` without a preview, newest first (the ones on screen first).
@@ -392,6 +427,31 @@ mod tests {
         assert_eq!(paths, ["Work/Clients/c.md", "Work/b.MD", "a.md"]);
         assert_eq!(l.folders, ["Work", "Work/Clients"]);
         assert!(l.notes.iter().all(|r| r.preview.is_none()));
+    }
+
+    #[test]
+    fn snapshot_shows_the_last_home_and_survives_a_restart() {
+        let (_d, s) = folder();
+        s.create_dir("", "Work").unwrap();
+        s.create_file("", "a.md", b"# a\nhello").unwrap();
+        s.create_file("Work", "b.md", b"world").unwrap();
+        let mut index = Index::default();
+        assert!(index.snapshot().is_none());
+        let l = index.scan(&s).unwrap();
+        for r in Index::stale(&l) {
+            index.fill(&s, &r).unwrap();
+        }
+        let again = Index::from_json(&index.to_json());
+        let snap = again.snapshot().unwrap();
+        assert_eq!(snap.folders, ["Work"]);
+        assert_eq!(snap.notes.len(), 2);
+        assert!(snap.notes.iter().all(|r| r.preview.is_some()));
+        let mut fresh_index = again.clone();
+        let fresh = fresh_index.scan(&s).unwrap();
+        assert!(Index::same(&snap, &fresh));
+        s.create_file("", "c.md", b"new").unwrap();
+        let fresh = fresh_index.scan(&s).unwrap();
+        assert!(!Index::same(&snap, &fresh));
     }
 
     /// Counts reads, to show a rescan reads only what changed.

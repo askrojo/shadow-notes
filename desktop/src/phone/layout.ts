@@ -22,6 +22,21 @@ const startOfDay = (t: number) => {
   return d.getTime();
 };
 
+// One formatter each, made once: toLocaleString with options builds a new one on
+// every call, which costs about a millisecond on an older WebView (2,000 notes, 2 s).
+let fmts: Record<string, Intl.DateTimeFormat> | null = null;
+const fmt = (k: 'month' | 'time' | 'weekday' | 'day' | 'dayYear') => {
+  fmts ??= {
+    month: new Intl.DateTimeFormat(undefined, { month: 'long' }),
+    time: new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }),
+    weekday: new Intl.DateTimeFormat(undefined, { weekday: 'short' }),
+    day: new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }),
+    dayYear: new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }),
+  };
+  return fmts[k];
+};
+const monthNames = new Map<number, string>();
+
 /** The heading a note changed at `t` goes under: Today, Yesterday, This week, then months. */
 export function groupOf(t: number, now: number): string {
   const today = startOfDay(now);
@@ -29,7 +44,12 @@ export function groupOf(t: number, now: number): string {
   if (t >= today - DAY) return 'Yesterday';
   if (t >= today - 6 * DAY) return 'This week';
   const d = new Date(t);
-  const month = d.toLocaleString(undefined, { month: 'long' });
+  const m = d.getMonth();
+  let month = monthNames.get(m);
+  if (month === undefined) {
+    month = fmt('month').format(d);
+    monthNames.set(m, month);
+  }
   return d.getFullYear() === new Date(now).getFullYear() ? month : `${month} ${d.getFullYear()}`;
 }
 
@@ -37,10 +57,10 @@ export function groupOf(t: number, now: number): string {
 export function rowTime(t: number, now: number): string {
   const today = startOfDay(now);
   const d = new Date(t);
-  if (t >= today - DAY) return d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  if (t >= today - 6 * DAY) return d.toLocaleDateString(undefined, { weekday: 'short' });
-  if (d.getFullYear() === new Date(now).getFullYear()) return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  if (t >= today - DAY) return fmt('time').format(d);
+  if (t >= today - 6 * DAY) return fmt('weekday').format(d);
+  if (d.getFullYear() === new Date(now).getFullYear()) return fmt('day').format(d);
+  return fmt('dayYear').format(d);
 }
 
 export const parentOf = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
