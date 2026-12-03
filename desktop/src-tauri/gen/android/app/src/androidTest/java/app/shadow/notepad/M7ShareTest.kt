@@ -26,6 +26,7 @@ import app.shadow.android.WebShell
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Before
 import org.junit.FixMethodOrder
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -183,6 +184,14 @@ class M7ShareTest {
 
     /** Long enough for the slowest emulator to get through a test's checks. */
     private fun holdSheet() { ShareActivity.closeAfterMs = 120_000 }
+
+    // The sheet's countdown bar and the copy's progress bar move every 50 to 100 ms, so
+    // the screen is never idle while a sheet is up, and each UiAutomator lookup would
+    // first wait out its 10 s idle timeout.
+    @Before
+    fun shortIdleWait() {
+        Configurator.getInstance().waitForIdleTimeout = 300
+    }
 
     @Test
     fun test1_pickFolder() {
@@ -344,17 +353,12 @@ class M7ShareTest {
             clipData = ClipData.newRawUri("", uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        // While the copy runs, the progress bar moves every 100 ms, so the screen is never
-        // idle and each UiAutomator lookup would wait out its 10 s idle timeout first.
-        val idle = Configurator.getInstance().waitForIdleTimeout
-        Configurator.getInstance().waitForIdleTimeout = 300
         waitFor("Saving to Inbox", text("saving to inbox|saved to inbox"), timeout = 60_000)
         if (device.hasObject(text("saving to inbox"))) {
             device.wait(Until.hasObject(text("[0-9]+ MB of 200 MB")), 10_000)
             shot("8-saving-video")
         }
         waitSaved("a 200 MB video", timeout = 180_000)
-        Configurator.getInstance().waitForIdleTimeout = idle
         val ms = SystemClock.elapsedRealtime() - started
         running.set(false)
         watcher.join()
