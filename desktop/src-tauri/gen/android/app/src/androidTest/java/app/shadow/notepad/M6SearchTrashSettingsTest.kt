@@ -108,7 +108,8 @@ class M6SearchTrashSettingsTest {
             .firstOrNull { it.contains("topResumedActivity") || it.contains("mResumedActivity") || it.contains("ResumedActivity:") }
             ?.trim() ?: ""
 
-    private fun ui(key: String): Any? = WebShell.Last.ui?.opt(key)
+    /** What the page reported for `key`; Kotlin null for a JSON null. */
+    private fun ui(key: String): Any? = WebShell.Last.ui?.opt(key)?.takeIf { it != org.json.JSONObject.NULL }
     private fun uiString(key: String): String? = (ui(key) as? String)?.takeIf { it.isNotEmpty() }
     private fun uiInt(key: String): Int? = WebShell.Last.ui?.let { if (it.isNull(key)) null else it.optInt(key) }
 
@@ -168,6 +169,11 @@ class M6SearchTrashSettingsTest {
     private fun search(q: String) {
         if (ui("search") == null) {
             tapCss("searchAt")
+            if (!waitUntil(4_000) { ui("search") != null }) {
+                // A tap while the page is still settling can be lost: once more, as a person would.
+                Log.i(TAG, "search again: the first tap did not open it (in front: ${resumed()})")
+                tapCss("searchAt")
+            }
             expect("search did not open") { ui("search") != null }
             Thread.sleep(800)
         } else if (!uiString("search").isNullOrEmpty()) {
@@ -180,6 +186,10 @@ class M6SearchTrashSettingsTest {
 
     private fun drawer(item: String) {
         tapCss("menu")
+        if (!waitUntil(4_000) { ui("drawer") == true }) {
+            Log.i(TAG, "☰ again: the first tap did not open the drawer (in front: ${resumed()})")
+            tapCss("menu")
+        }
         expect("the drawer did not open") { ui("drawer") == true }
         Thread.sleep(600)
         tapCss(item)
@@ -222,7 +232,11 @@ class M6SearchTrashSettingsTest {
 
     @Test
     fun test2_search() {
-        if (!resumed().contains("MainActivity")) {
+        val front = resumed()
+        Log.i(TAG, "in front: $front; page: ${WebShell.Last.ui?.optString("screen")}")
+        sh("dumpsys activity activities").lines().filter { it.contains("Hist #") || it.contains("ResumedActivity") }
+            .forEach { Log.i(TAG, "  activities: ${it.trim()}") }
+        if (!front.contains("MainActivity") && WebShell.Last.ui?.optString("screen") != "home") {
             launchApp()
             waitForHome("relaunch")
         }
