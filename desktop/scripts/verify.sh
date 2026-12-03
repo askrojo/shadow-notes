@@ -661,14 +661,15 @@ m7() {
     fail "adb share creates a note in Shadow/Inbox" "Inbox/Test.md holds: $(tr '\n' ' ' < "$out/inbox-test.md")"
   fi
   adb shell dumpsys activity activities > "$out/dumpsys-activities.log"
-  # Android 16 also lists finished activities from earlier runs in its history
-  # ("source=ActivityRecord{...}" lines of past orientation requests), which a
-  # force-stop doesn't clear; those are not running activities.
+  # Android 16 also names finished activities from earlier runs in two history
+  # lines a force-stop doesn't clear: past orientation requests
+  # ("source=ActivityRecord{...}") and the tablet's DisplayRotationCompatPolicy
+  # ("topActivity=..."). Neither is a running activity.
   local raw main; raw=$(grep -c MainActivity "$out/dumpsys-activities.log")
-  main=$(grep MainActivity "$out/dumpsys-activities.log" | grep -v "source=ActivityRecord")
+  main=$(grep MainActivity "$out/dumpsys-activities.log" | grep -vE "source=ActivityRecord|DisplayRotationCompatPolicy")
   grep MainActivity "$out/dumpsys-activities.log" | head -n 8 | sed 's/^ */  dumpsys: /'
   if [ "$raw" = 0 ]; then pass "dumpsys activity activities | grep MainActivity is empty"
-  elif [ -z "$main" ]; then pass "dumpsys activity activities | grep MainActivity: no MainActivity running ($raw history lines from earlier runs, source=ActivityRecord, left out)"
+  elif [ -z "$main" ]; then pass "dumpsys activity activities | grep MainActivity: no MainActivity running ($raw history lines from earlier runs left out)"
   else echo "$main" | head -n 5; fail "dumpsys activity activities | grep MainActivity is empty" "MainActivity is there"; fi
   grep -E "ShareActivity" "$out/dumpsys-activities.log" | head -n 3 | sed 's/^ */  activity: /'
 

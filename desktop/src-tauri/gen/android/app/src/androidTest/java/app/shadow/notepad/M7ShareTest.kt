@@ -134,7 +134,17 @@ class M7ShareTest {
     private fun share(build: Intent.() -> Unit) {
         val i = Intent(ctx, ShareActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
         i.build()
-        ctx.startActivity(i)
+        // The test's app is in the background between shares, and Android starts a
+        // background app's activity behind the launcher. Another app sharing is in
+        // front, so the test borrows the shell's right to start activities from the
+        // background (as `adb shell am start` does).
+        val ua = instrumentation.uiAutomation
+        ua.adoptShellPermissionIdentity("android.permission.START_ACTIVITIES_FROM_BACKGROUND")
+        try {
+            ctx.startActivity(i)
+        } finally {
+            ua.dropShellPermissionIdentity()
+        }
     }
 
     private fun shareText(text: String, subject: String) = share {
