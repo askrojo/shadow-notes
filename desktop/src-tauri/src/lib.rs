@@ -494,6 +494,13 @@ pub fn run() {
                 // Opened on a thread of its own, so the window (and the page's saved
                 // first screen) need not wait; the page's calls wait for it instead.
                 folder::Later::open(move || {
+                    // Background priority (Android's THREAD_PRIORITY_BACKGROUND), so
+                    // the window and the page's saved first screen get the CPU first;
+                    // the trash purge started from here inherits it.
+                    // SAFETY: setpriority on the calling thread (who = 0) only.
+                    unsafe {
+                        libc::setpriority(libc::PRIO_PROCESS, 0, 10);
+                    }
                     let t = std::time::Instant::now();
                     let storage = settle("open the picked notes folder", || shadow_android::saf::SafStorage::new(&tree, ""))?;
                     let opened = settle("open the picked notes folder", || {

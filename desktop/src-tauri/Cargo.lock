@@ -3815,6 +3815,7 @@ dependencies = [
  "gethostname",
  "getrandom 0.3.4",
  "if-addrs",
+ "libc",
  "mdns-sd",
  "notify-debouncer-full",
  "png",
