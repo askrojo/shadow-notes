@@ -176,8 +176,17 @@ class M5EditorTest {
     /** Opens the note at a Home row ("row" or "row2") and waits until it is on screen. */
     private fun openRow(key: String): String {
         val path = uiString("${key}Path") ?: run { fail("no $key on Home (ui: ${WebShell.Last.ui})"); "" }
-        tapCss(key)
-        assertTrue("tapping $path did not open it (ui: ${WebShell.Last.ui})", waitUntil(8_000) { uiString("open") == path && ui("body") is String })
+        // Home may still be settling (a rescan moving the rows) when it first shows:
+        // tap again, at the row's new place, if the first tap didn't open the note.
+        var opened = false
+        for (attempt in 1..3) {
+            if (uiString("${key}Path") != path && uiString("open") != path) break
+            if (uiString("open") != path) tapCss(key)
+            opened = waitUntil(4_000) { uiString("open") == path && ui("body") is String }
+            if (opened) break
+            Log.i(TAG, "tap $attempt on $path did not open it (ui: ${WebShell.Last.ui})")
+        }
+        assertTrue("tapping $path did not open it (ui: ${WebShell.Last.ui})", opened)
         Thread.sleep(1_000)
         return path
     }
