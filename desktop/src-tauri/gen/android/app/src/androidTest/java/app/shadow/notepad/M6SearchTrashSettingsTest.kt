@@ -275,6 +275,8 @@ class M6SearchTrashSettingsTest {
         shot("3-result-open")
         if (WebShell.Last.ui?.optString("screen") == "note") {
             device.pressBack()
+            // The note opens ready to type: the first Back may only put the keyboard away.
+            if (!waitUntil(2_000) { WebShell.Last.ui?.optString("screen") != "note" }) device.pressBack()
             expect("Back from the note did not return to the results") { ui("search") == "launch" && uiInt("hits") == 1 }
         }
         device.pressBack()

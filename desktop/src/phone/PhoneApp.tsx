@@ -95,6 +95,10 @@ export default function PhoneApp() {
     const t = window.setTimeout(() => setSnack((s) => (s?.id === snack.id ? null : s)), snack.undo ? 6000 : 4000);
     return () => window.clearTimeout(t);
   }, [snack]);
+  // A sheet asks for a decision: a snack left over from before would cover its buttons.
+  useEffect(() => {
+    if (sheet) setSnack(null);
+  }, [sheet]);
 
   // ---- The listing (plan W1: rescan on start, resume, after changes; incremental on the Rust side) ----
   const loading = useRef(false);
