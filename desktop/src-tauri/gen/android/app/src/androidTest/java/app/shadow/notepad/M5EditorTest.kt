@@ -137,6 +137,8 @@ class M5EditorTest {
             launchApp()
             waitForHome("relaunch")
         }
+        // Let a page that is still starting (after a relaunch) report what it shows.
+        Thread.sleep(1_500)
         closeNote()
     }
 
@@ -183,7 +185,14 @@ class M5EditorTest {
             if (uiString("${key}Path") != path && uiString("open") != path) break
             if (uiString("open") != path) tapCss(key)
             opened = waitUntil(4_000) { uiString("open") == path && ui("body") is String }
+            // Still open a moment later: not a report from a page that was just replaced
+            // (a relaunch whose new page is only now mounting).
+            if (opened) {
+                Thread.sleep(1_500)
+                opened = uiString("open") == path && ui("body") is String
+            }
             if (opened) break
+            waitUntil(5_000) { uiString("${key}Path") == path }
             Log.i(TAG, "tap $attempt on $path did not open it (ui: ${WebShell.Last.ui})")
         }
         assertTrue("tapping $path did not open it (ui: ${WebShell.Last.ui})", opened)
