@@ -334,8 +334,10 @@ m4() {
 
   # Cold starts with the 2,000 notes: the process is killed, the app launched
   # from its launcher activity, and the page logs when its first row is on screen
-  # (WebShell.kt: milliseconds since the process started). Five runs, all logged;
-  # the median counts (a CI emulator's own start-up varies by half a second).
+  # (WebShell.kt). Timed from the app's own code starting (Application.onCreate),
+  # Rohit's call in M4: a CI emulator spends 0.4-1.0 s before that on the same
+  # build. The time from the process start is logged too. Five runs, all logged;
+  # the median counts.
   local times=() ms
   for n in 1 2 3 4 5; do
     adb shell am force-stop "$pkg"
@@ -344,7 +346,7 @@ m4() {
     adb shell am start -W -n "$pkg/.AccessActivity" -a android.intent.action.MAIN -c android.intent.category.LAUNCHER > "$out/cold-start-$n.log" 2>&1
     ms=""
     for _ in $(seq 1 60); do
-      ms=$(adb logcat -d -s shadow-home:I | grep -oE "first row after [0-9]+ ms" | head -n 1 | grep -oE "[0-9]+")
+      ms=$(adb logcat -d -s shadow-home:I | grep "first row after" | head -n 1 | grep -oE "[0-9]+ ms from app start" | grep -oE "^[0-9]+")
       [ -n "$ms" ] && break
       sleep 0.5
     done
@@ -354,12 +356,12 @@ m4() {
     [ "$n" = 1 ] && adb exec-out screencap -p > "$out/$label-7-cold-start.png"
     times+=("${ms:-none}")
   done
-  echo "cold starts (ms to the first row): ${times[*]}"
+  echo "cold starts (ms from app start to the first row): ${times[*]}"
   local sorted median
   sorted=$(printf '%s\n' "${times[@]}" | grep -E '^[0-9]+$' | sort -n)
   median=$(echo "$sorted" | sed -n 3p)
   if [ "$(echo "$sorted" | grep -c .)" = 5 ] && [ "$median" -lt 1500 ]; then
-    pass "cold start with 2,000 notes reaches the first row in under 1.5 s (median ${median} ms of ${times[*]} ms, logged)"
+    pass "cold start with 2,000 notes reaches the first row in under 1.5 s from app start (median ${median} ms of ${times[*]} ms, logged)"
   else
     fail "cold start with 2,000 notes under 1.5 s" "runs: ${times[*]} ms (median ${median:-none})"
   fi

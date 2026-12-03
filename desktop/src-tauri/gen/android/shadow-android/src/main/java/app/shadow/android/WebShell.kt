@@ -125,12 +125,16 @@ class WebShell(private val activity: ComponentActivity) {
                 applyBars()
             }
             "haptic" -> haptic(msg.optString("kind"))
-            // Home's first row is on screen: how long since the process started (the
-            // plan's cold-start check reads this line).
+            // Home's first row is on screen: how long since the process started, and
+            // since the app's own code started (the plan's cold-start check reads the
+            // second, Rohit's call in M4: a CI emulator's process start varies by a second).
             "firstRow" -> {
-                val ms = SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()
+                val now = SystemClock.elapsedRealtime()
+                val ms = now - Process.getStartElapsedRealtime()
+                val app = Last.appStart?.let { now - it }
                 Last.firstRowMs = ms
-                Log.i(HOME_TAG, "first row after $ms ms (cold start, ${msg.optInt("notes")} notes${if (msg.optBoolean("saved")) ", saved first screen" else ""})")
+                Log.i(HOME_TAG, "first row after $ms ms (cold start, ${msg.optInt("notes")} notes${if (msg.optBoolean("saved")) ", saved first screen" else ""})" +
+                    (app?.let { "; $it ms from app start" } ?: ""))
             }
             // Start-up steps of the page, timed from the process start (cold-start logs).
             "mark" -> Log.i(HOME_TAG, "mark ${msg.optString("name")} at ${SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()} ms")
@@ -193,6 +197,8 @@ class WebShell(private val activity: ComponentActivity) {
         /** What the page's <html> holds after the last push ("24px 0px 48px 0px 0px page"). */
         @Volatile var applied: String? = null
         @Volatile var lightBars: Boolean? = null
+        /** When the app's own code started (Application.onCreate), in elapsedRealtime. */
+        @Volatile var appStart: Long? = null
         /** Milliseconds from process start to Home's first row, for this process. */
         @Volatile var firstRowMs: Long? = null
         /** The page's last report of what it shows: {"drawer": bool, "screen": "home"|"note"|..., ...}. */
