@@ -11,3 +11,8 @@ window.addEventListener('error', function (e) {
 window.addEventListener('unhandledrejection', function (e) {
   if (!window.__shadowErr) window.__shadowErr = 'rejection: ' + String(e.reason && (e.reason.message || e.reason));
 });
+
+// When the page itself began, for the cold-start log (WebShell.kt).
+try {
+  if (window.ShadowAndroid) window.ShadowAndroid.postMessage(JSON.stringify({ type: 'mark', name: 'page' }));
+} catch (e) {}
