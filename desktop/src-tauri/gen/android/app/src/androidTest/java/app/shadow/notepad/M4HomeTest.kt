@@ -106,6 +106,8 @@ class M4HomeTest {
 
     /** Taps a point the page reported ("x,y" in CSS pixels). */
     private fun tapCss(key: String) {
+        // The page reports again as it redraws; wait for a report that has the point.
+        waitUntil(10_000) { ui(key) is String }
         val at = (ui(key) as? String)?.split(',')?.map { it.toFloat() }
             ?: run { shot("no-$key"); fail("the page did not report where $key is (ui: ${WebShell.Last.ui})"); return }
         device.click((at[0] * density).toInt(), (at[1] * density).toInt())
