@@ -172,8 +172,9 @@ class M7ShareTest {
         waitFor("Allow", text("allow")).click()
         assertTrue("no lasting grant after Allow", waitUntil(15_000) { FolderGrant.state(ctx) == FolderGrant.State.OK })
         assertTrue("Home did not open", waitUntil(40_000) { resumed().contains("MainActivity") })
+        // No Home press here: after one, Android holds back activity starts from apps
+        // for about 5 s (seen on API 30), which would swallow the next share.
         Thread.sleep(2_000)
-        device.pressHome()
         Log.i(TAG, "PASS picked Documents/Shadow (${files().size} files)")
     }
 
@@ -224,7 +225,6 @@ class M7ShareTest {
         assertEquals("a second note was made", 1, files().count { it.startsWith("Inbox/Quiet tools") })
         Log.i(TAG, "PASS same page, same note: $note holds both highlights")
         waitSheetGone()
-        device.pressHome()
     }
 
     @Test
