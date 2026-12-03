@@ -380,9 +380,16 @@ class M5EditorTest {
             }
             if (device.hasObject(photos)) {
                 // The newest picture first in the grid (verify.sh just added it).
-                val cell = device.findObject(By.descContains("Photo").pkg(Pattern.compile(".*(photopicker|providers\\.media|mediaprovider).*")))
-                    ?: device.findObject(By.clazz("android.widget.ImageView").pkg(Pattern.compile(".*(photopicker|providers\\.media|mediaprovider).*")))
+                // A grid cell: "Photo taken on …", never the "Photos" tab or the banner's icon.
+                val all = device.findObjects(photos)
+                val described = all.filter { (it.contentDescription ?: "").matches(Regex("(?i)^(photo|image)\\b.*\\S.*(taken|on|,|\\d).*")) }
+                val squares = all.filter {
+                    val b = it.visibleBounds
+                    b.width() > device.displayWidth / 5 && kotlin.math.abs(b.width() - b.height()) < b.width() / 10
+                }
+                val cell = (described.ifEmpty { squares }).minWithOrNull(compareBy({ it.visibleBounds.top }, { it.visibleBounds.left }))
                 if (cell != null) {
+                    Log.i(TAG, "photo picker: tapping '${cell.contentDescription}' at ${cell.visibleBounds} (${described.size} described, ${squares.size} square)")
                     cell.click()
                     picked = true
                     break
@@ -404,7 +411,7 @@ class M5EditorTest {
         }
         // Some photo pickers want a confirm after a tap.
         Thread.sleep(1_500)
-        device.findObject(By.text(Pattern.compile("^(Add|Done|Select)$", Pattern.CASE_INSENSITIVE)))?.click()
+        device.findObject(By.text(Pattern.compile("^(Add|Done|Select)( \\(\\d+\\))?$", Pattern.CASE_INSENSITIVE)))?.click()
         assertTrue("the picker did not come back to the app (in front: ${resumed()})", waitUntil(15_000) { resumed().contains("MainActivity") })
         val rendered = waitUntil(20_000) { (uiInt("images") ?: 0) >= 1 }
         Thread.sleep(1_500)
