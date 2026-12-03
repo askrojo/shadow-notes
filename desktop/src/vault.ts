@@ -166,7 +166,11 @@ const tauriVault: Vault = {
   discard: (path) => invoke('discard_entry', { path }),
   checkUpdate: () => invoke('check_update'),
   installUpdate: () => invoke('install_update'),
-  saveAttachment: (name, bytes) => invoke('save_attachment', bytes, { headers: { 'x-file-name': encodeURIComponent(name) } }),
+  // Android's WebView IPC carries JSON only: the bytes go as base64 there.
+  saveAttachment: (name, bytes) =>
+    isAndroid
+      ? invoke('save_attachment', { name, data: base64Of(bytes) })
+      : invoke('save_attachment', bytes, { headers: { 'x-file-name': encodeURIComponent(name) } }),
   pasteImage: (name) => invoke('paste_image', { name }),
   findAttachment: (note, target) => invoke('find_attachment', { note, target }),
   // On Android the picked folder has no file path: the file comes through the
@@ -694,4 +698,11 @@ export async function openLink(href: string): Promise<void> {
   } else {
     window.open(url, '_blank', 'noopener,noreferrer');
   }
+}
+
+/** Bytes as base64, in chunks so a big picture doesn't overflow the call stack. */
+function base64Of(bytes: Uint8Array): string {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
 }

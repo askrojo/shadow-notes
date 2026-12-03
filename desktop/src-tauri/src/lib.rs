@@ -124,6 +124,15 @@ fn discard_entry(v: F, path: String) -> Result<bool> {
 /// name in the `x-file-name` header.
 #[tauri::command(async)]
 fn save_attachment(v: F, request: tauri::ipc::Request<'_>) -> Result<String> {
+    // Android's WebView has no raw request bodies (its IPC is JSON over postMessage), so
+    // there the page sends {name, data} with the bytes as base64.
+    if let tauri::ipc::InvokeBody::Json(body) = request.body() {
+        use base64::Engine as _;
+        let name = body.get("name").and_then(|n| n.as_str()).unwrap_or_default();
+        let data = body.get("data").and_then(|d| d.as_str()).ok_or("expected the file's bytes")?;
+        let bytes = base64::engine::general_purpose::STANDARD.decode(data).map_err(|e| format!("the file's bytes were not base64: {e}"))?;
+        return v.save_attachment(name, &bytes);
+    }
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err("expected the file's bytes".into());
     };
