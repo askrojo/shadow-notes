@@ -3,10 +3,7 @@ package app.shadow.notepad
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.res.Configuration
-import android.net.Uri
-import android.os.Build
 import android.os.Bundle
-import android.provider.OpenableColumns
 import android.util.Log
 import androidx.activity.result.contract.ActivityResultContracts
 import android.webkit.WebView
@@ -16,9 +13,7 @@ import app.shadow.android.SafNative
 import app.shadow.android.WebShell
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
-import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 import java.util.concurrent.ConcurrentLinkedQueue
 
 class MainActivity : TauriActivity() {
@@ -26,7 +21,7 @@ class MainActivity : TauriActivity() {
     private val shell = WebShell(this)
     private val multicast by lazy { Multicast(this, "shadow-sync") }
 
-    /** Shares waiting for the page to ask for them (see android.ts). */
+    /** Notes the share sheet asked to open, waiting for the page to ask (see android.ts). */
     private val shares = ConcurrentLinkedQueue<JSONObject>()
 
     /**
@@ -172,74 +167,23 @@ class MainActivity : TauriActivity() {
         }
     }
 
-    /** Picks up what another app shared, copies any files, and tells the page. */
+    /**
+     * The share sheet's Open (ShareActivity, plan M7): the note it saved opens once
+     * the page asks (android.ts onShare).
+     */
     private fun take(intent: Intent?) {
-        if (intent == null || (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE)) return
-        val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() ?: ""
-        val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT) ?: intent.getStringExtra(Intent.EXTRA_TITLE) ?: ""
-        val uris = streams(intent)
-        // So a rotation or coming back doesn't save it twice.
-        intent.action = Intent.ACTION_MAIN
-        Thread {
-            val files = JSONArray()
-            for (uri in uris) copy(uri)?.let { files.put(JSONArray().put(it.first).put(it.second)) }
-            if (text.isBlank() && files.length() == 0) return@Thread
-            shares.add(JSONObject().put("text", text).put("subject", subject).put("files", files))
-            runOnUiThread { web?.evaluateJavascript("window.dispatchEvent(new Event('shadow-share'))", null) }
-        }.start()
-    }
-
-    @Suppress("DEPRECATION")
-    private fun streams(intent: Intent): List<Uri> {
-        val out = mutableListOf<Uri>()
-        if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
-            val list = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
-                       else intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
-            list?.let { out.addAll(it) }
-        } else {
-            val one = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
-                      else intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
-            one?.let { out.add(it) }
-        }
-        return out.take(20)
-    }
-
-    /** Copies a shared file into the share folder: (its path, its type), or null. */
-    private fun copy(uri: Uri): Pair<String, String>? = try {
-        val mime = contentResolver.getType(uri) ?: "application/octet-stream"
-        if (!(mime.startsWith("image/") || mime.startsWith("video/") || mime.startsWith("audio/"))) {
-            null
-        } else {
-            var name = "Shared"
-            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                if (c.moveToFirst()) c.getString(0)?.let { name = it }
-            }
-            name = name.replace(Regex("[\\\\/:*?\"<>|]"), "-").take(120)
-            val dir = Storage.shareDir(this)
-            val dest = File(dir, "${System.currentTimeMillis()}-$name")
-            val limit = 200L * 1024 * 1024
-            var size = 0L
-            contentResolver.openInputStream(uri)?.use { input ->
-                dest.outputStream().use { output ->
-                    val buf = ByteArray(64 * 1024)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        size += n
-                        if (size > limit) throw IllegalStateException("too big")
-                        output.write(buf, 0, n)
-                    }
-                }
-            }
-            if (size == 0L) null else Pair(dest.absolutePath, mime)
-        }
-    } catch (e: Exception) {
-        null
+        val note = intent?.getStringExtra(OPEN_NOTE)?.takeIf { it.isNotEmpty() } ?: return
+        intent.removeExtra(OPEN_NOTE)
+        Log.i(TAG, "open $note (from the share sheet)")
+        shares.add(JSONObject().put("open", note))
+        web?.evaluateJavascript("window.dispatchEvent(new Event('shadow-share'))", null)
     }
 
     companion object {
         /** Extra from onboarding: open "Pair a device" once Home is up. */
         const val PAIR = "app.shadow.notepad.PAIR"
+        /** Extra from the share sheet's Open: the note to show (its path in the notes folder). */
+        const val OPEN_NOTE = "app.shadow.notepad.OPEN_NOTE"
         private const val TAG = "shadow-settings"
     }
 }

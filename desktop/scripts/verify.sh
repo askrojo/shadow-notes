@@ -595,6 +595,99 @@ m6() {
   done
 }
 
+m7() {
+  # 1. Host: shadow-core share (Inbox, one note per page, Attachments/YYYY-MM/, Undo),
+  # all through the Storage trait.
+  if run cargo-test-share bash -c "cd '$desk/src-tauri' && cargo test -p shadow-core share::"; then
+    pass "cargo test -p shadow-core share:: ($(grep -cE '^test share::.* ok$' "$out/cargo-test-share.log") tests: Inbox note per page, Attachments/YYYY-MM/, Undo)"
+  else
+    fail "cargo test -p shadow-core share::" "see cargo-test-share.log"
+  fi
+  (cd "$desk/src-tauri" && grep -rn "std::fs" shadow-core/src --include=*.rs | grep -v storage/fs.rs) > "$out/invariant-1.log"
+  if [ -s "$out/invariant-1.log" ]; then fail "invariant 1: std::fs only in storage/fs.rs" "see invariant-1.log"
+  else pass "invariant 1: grep std::fs outside storage/fs.rs returns nothing"; fi
+
+  echo "Device: $label"
+  if [ -z "${ANDROID_HOME:-}" ] || [ -z "${NDK_HOME:-}" ] || ! device; then
+    skip "M7 device checks" "needs the Android SDK, NDK and a device on adb"
+    return
+  fi
+  debug_build || return
+
+  adb shell "rm -rf /sdcard/Documents/Shadow && mkdir -p /sdcard/Documents/Shadow/Inbox && printf -- '- [ ] Milk\n- [ ] Eggs\n' > /sdcard/Documents/Shadow/Groceries.md"
+  adb shell df -h /data | tail -n 1 | sed 's/^/data partition: /'
+
+  # 2. The sheet itself, driven by the instrumented test (it leaves the app installed
+  # with Documents/Shadow granted, for the plan's adb checks below).
+  GRADLE_EXTRA="-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true" connected_test M7ShareTest shadow-m7
+  check() { if grep -q "PASS $1" "$out/device-test.log"; then pass "  $2"; else fail "  $2" "see device-test.log and test-results/"; fi; }
+  check "picked" "instrumented: fresh install, pick Documents/Shadow"
+  check "a shared link" "instrumented: a shared link shows Saved to Inbox (youtube.com · link and title) and writes Inbox/Undo me.md"
+  check "Undo" "instrumented: Undo removes the note; the folder is as it was"
+  check "Open" "instrumented: Open opens the app on the saved note"
+  check "same page, same note" "instrumented: a second highlight from the same page goes into the same note, under ---"
+  check "two pictures" "instrumented: two pictures (SEND_MULTIPLE) copied into Attachments/YYYY-MM/ and linked from one Inbox note"
+  check "screenshots: dark and landscape" "instrumented: the sheet in dark mode and in landscape"
+  check "200 MB video" "instrumented: a 200 MB video is copied byte for byte off the main thread"
+  grep -E "big video: " "$out/device-test.log" | sed 's/^ */- info: /' >> "$results"
+
+  # 3. Plan: "A 200 MB video share gives adb logcat -d | grep -c ANR = 0" (the log of
+  # the whole instrumented run, the 200 MB video included).
+  local anr; anr=$(grep -c ANR "$out/logcat.txt")
+  if [ "$anr" = 0 ]; then pass "adb logcat -d | grep -c ANR = 0 (after the 200 MB video share)"
+  else grep ANR "$out/logcat.txt" | head -n 10; fail "adb logcat -d | grep -c ANR = 0" "got $anr"; fi
+
+  # 4. Plan: the adb share creates a note in Shadow/Inbox, and MainActivity never starts.
+  adb shell am force-stop "$pkg"
+  sleep 1
+  adb logcat -c
+  echo "== am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT \"https://youtube.com/watch?v=x\" --es android.intent.extra.SUBJECT \"Test\" -n $pkg/.ShareActivity"
+  adb shell am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT "https://youtube.com/watch?v=x" --es android.intent.extra.SUBJECT "Test" -n $pkg/.ShareActivity > "$out/adb-share.log" 2>&1
+  cat "$out/adb-share.log"
+  local saved=""
+  for _ in $(seq 1 60); do
+    saved=$(adb logcat -d -s shadow-share:I | grep "saved Inbox/" | head -n 1)
+    [ -n "$saved" ] && break
+    sleep 0.5
+  done
+  echo "${saved:-the share sheet logged no save}" | sed 's/^/  /'
+  sleep 1
+  adb exec-out screencap -p > "$out/$label-11-adb-share.png"
+  adb shell ls -l /sdcard/Documents/Shadow/Inbox | tee "$out/ls-inbox.log"
+  adb shell cat /sdcard/Documents/Shadow/Inbox/Test.md > "$out/inbox-test.md" 2>&1
+  if grep -q "youtube.com/watch?v=x" "$out/inbox-test.md"; then
+    pass "adb shell am start -a SEND ... -n \$PKG/.ShareActivity creates a note in Shadow/Inbox (Inbox/Test.md: $(tr '\n' ' ' < "$out/inbox-test.md"))"
+  else
+    fail "adb share creates a note in Shadow/Inbox" "Inbox/Test.md holds: $(tr '\n' ' ' < "$out/inbox-test.md")"
+  fi
+  adb shell dumpsys activity activities > "$out/dumpsys-activities.log"
+  local main; main=$(grep MainActivity "$out/dumpsys-activities.log")
+  if [ -z "$main" ]; then pass "dumpsys activity activities | grep MainActivity is empty"
+  else echo "$main" | head -n 5; fail "dumpsys activity activities | grep MainActivity is empty" "MainActivity is there"; fi
+  grep -E "ShareActivity" "$out/dumpsys-activities.log" | head -n 3 | sed 's/^ */  activity: /'
+
+  # 5. Plan: with the grant revoked, the sheet shows the error and writes nothing.
+  sleep 7
+  adb logcat -c
+  adb shell am instrument -w -e device "$label" -e class "$pkg.M7RevokedGrantTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" > "$out/revoked.log" 2>&1
+  tail -n 8 "$out/revoked.log"
+  adb logcat -d | grep -E " (shadow-m7|shadow-share)" | sed -E "s/^.*(shadow-m7|shadow-share)[^:]*: /  /" | tee -a "$out/device-test.log"
+  if grep -q "OK (1 test)" "$out/revoked.log" && grep -q "PASS revoked grant" "$out/device-test.log"; then
+    pass "grant revoked: the sheet shows \"Choose a notes folder first\" (with Open) and writes nothing"
+  else
+    fail "grant revoked: the sheet shows the error and writes nothing" "see revoked.log"
+  fi
+  adb uninstall "$pkg" > /dev/null 2>&1
+  adb uninstall "$pkg.test" > /dev/null 2>&1
+
+  adb pull /data/local/tmp/shadow-m7/. "$out/" > /dev/null 2>&1
+  for shot in 1-saved 2-undone 3-highlight 4-opened 5-pictures 6-dark 7-landscape 9-video-saved 10-no-folder 11-adb-share; do
+    f="$out/$label-$shot.png"
+    if [ -s "$f" ] && [ "$(stat -c %s "$f")" -gt 10000 ]; then pass "screenshot: $label $shot"
+    else fail "screenshot: $label $shot" "not captured"; fi
+  done
+}
+
 finish() {
   echo >> "$results"
   echo "$M: $passed passed, $failed failed, $skipped skipped" | tee -a "$results"
@@ -611,6 +704,7 @@ for M in "$@"; do
     M4) begin M4; m4 ;;
     M5) begin M5; m5 ;;
     M6) begin M6; m6 ;;
+    M7) begin M7; m7 ;;
     *) echo "No checks written for $M yet."; exit 2 ;;
   esac
   finish || status=1

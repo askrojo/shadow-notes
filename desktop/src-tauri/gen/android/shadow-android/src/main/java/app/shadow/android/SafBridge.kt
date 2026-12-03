@@ -189,6 +189,19 @@ object SafBridge {
         pfd.detachFd()
     }
 
+    /**
+     * Writes a file that is already there (one shareSlot made) from Kotlin, for
+     * copies too big to hand Rust in one piece: a shared video streams straight
+     * from the other app into the notes folder. Throws if it can't be opened.
+     */
+    fun outputStream(tree: String, path: String): java.io.OutputStream {
+        val t = Uri.parse(tree)
+        val d = find(t, path) ?: throw FileNotFoundException("not found: $path")
+        if (d.dir) throw FileNotFoundException("a folder, not a file: $path")
+        changed()
+        return cr().openOutputStream(docUri(t, d.id), "wt") ?: throw FileNotFoundException("could not open $path")
+    }
+
     /** Creates an empty file; Rust writes it next. Returns the name the provider used. */
     @JvmStatic
     fun createFile(tree: String, dir: String, name: String): String = reply {

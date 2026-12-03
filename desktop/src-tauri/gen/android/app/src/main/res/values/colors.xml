@@ -11,4 +11,7 @@
     <color name="logo_tile">#FF1C1C1C</color>
     <color name="dot">#FFDCDAD5</color>
     <color name="banner">#FFFDECEA</color>
+    <!-- The share sheet's "saved" tick. -->
+    <color name="ok">#FF2E9E5B</color>
+    <color name="ok_tile">#FFE3F3E9</color>
 </resources>

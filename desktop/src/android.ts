@@ -5,8 +5,12 @@
 import { invoke } from '@tauri-apps/api/core';
 import { isAndroid } from './platform';
 
-/** What another app handed over with Android's Share menu. `files` are [path, mime type]. */
-export type Shared = { text: string; subject: string; files: [string, string][] };
+/**
+ * What another app handed over with Android's Share menu. `files` are [path, mime type].
+ * From the share sheet (ShareActivity.kt, plan M7) only `open` comes: the note it
+ * saved, to show.
+ */
+export type Shared = { text: string; subject: string; files: [string, string][]; open?: string };
 
 /** Where a share went, as the Rust side reports it. */
 export type Outcome = { note: string; created: boolean; restored: boolean; added: number; skipped: number; warnings: string[] };

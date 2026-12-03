@@ -7,4 +7,6 @@
     <color name="logo_tile">#FF2E2E2C</color>
     <color name="dot">#FF45453F</color>
     <color name="banner">#FF3A2422</color>
+    <color name="ok">#FF5CC98A</color>
+    <color name="ok_tile">#FF1F3A2A</color>
 </resources>
