@@ -378,6 +378,7 @@ class M5EditorTest {
         val end = System.currentTimeMillis() + 30_000
         var triedRoots = false
         var triedList = false
+        var triedBrowse = false
         val named = By.desc(Pattern.compile("shadow-test.*", Pattern.CASE_INSENSITIVE))
         while (!picked && System.currentTimeMillis() < end) {
             val hit = device.findObject(file) ?: device.findObject(named)
@@ -396,6 +397,27 @@ class M5EditorTest {
                 hit.click()
                 picked = true
                 break
+            }
+            if (device.hasObject(photos) && !triedBrowse) {
+                // The photo picker hands over a picture the emulator just added that the
+                // app sometimes can't read (NotReadableError, still syncing). Its menu's
+                // "Browse" opens the files app instead, the same picker as Android 11's.
+                triedBrowse = true
+                val more = device.findObject(By.desc(Pattern.compile("More options|More", Pattern.CASE_INSENSITIVE)))
+                if (more != null) {
+                    more.click()
+                    Thread.sleep(1_000)
+                    val browse = device.findObject(By.text(Pattern.compile("^Browse.*", Pattern.CASE_INSENSITIVE)))
+                    if (browse != null) {
+                        Log.i(TAG, "photo picker: opening the files app with '${browse.text}'")
+                        browse.click()
+                        Thread.sleep(2_000)
+                        continue
+                    }
+                    device.pressBack()
+                    Thread.sleep(500)
+                }
+                Log.i(TAG, "photo picker: no Browse in its menu, picking from the grid")
             }
             if (device.hasObject(photos)) {
                 // The newest picture first in the grid (verify.sh just added it).
