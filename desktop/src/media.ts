@@ -701,13 +701,30 @@ export async function saveFiles(files: File[], noteDir: string, onError: (messag
       continue;
     }
     try {
-      const rel = await vault.saveAttachment(name, new Uint8Array(await file.arrayBuffer()));
+      const rel = await vault.saveAttachment(name, await bytesOf(file));
       content.push(cardFor(rel, noteDir));
     } catch (e) {
       onError(`Could not add "${name}": ${String(e)}`);
     }
   }
   return content;
+}
+
+/**
+ * A picked file's bytes. Android's photo picker hands over a picture the WebView
+ * sometimes can't read for a moment right after the picker closes
+ * (NotReadableError), so a failed read is tried again a few times.
+ */
+async function bytesOf(file: File): Promise<Uint8Array> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return new Uint8Array(await file.arrayBuffer());
+    } catch (e) {
+      if (attempt >= 4 || (e as { name?: string })?.name !== 'NotReadableError') throw e;
+      mark(`pictures: reading "${file.name}" failed (${String(e)}), trying again`);
+      await new Promise((r) => setTimeout(r, 250 * attempt));
+    }
+  }
 }
 
 /** The Markdown for files saved with `saveFiles`, for writing a note directly. */
