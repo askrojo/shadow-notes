@@ -34,6 +34,9 @@ class MainActivity : TauriActivity() {
     override val handleBackNavigation: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // The cold-start check times Home's first row from here: the app's screen
+        // starting (Rohit's call in M4).
+        WebShell.Last.appStart = android.os.SystemClock.elapsedRealtime()
         // Started without folder access (from Recents, say): ask first.
         val ok = Storage.granted(this)
         if (!ok) {

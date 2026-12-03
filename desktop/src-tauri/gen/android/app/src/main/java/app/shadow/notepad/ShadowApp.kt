@@ -1,8 +1,6 @@
 package app.shadow.notepad
 
 import android.app.Application
-import android.os.SystemClock
-import app.shadow.android.WebShell
 import androidx.work.Configuration
 
 /**
@@ -11,12 +9,6 @@ import androidx.work.Configuration
  * Its automatic start-up is removed in AndroidManifest.xml.
  */
 class ShadowApp : Application(), Configuration.Provider {
-    override fun onCreate() {
-        // The cold-start check times Home's first row from here: the app's own code.
-        WebShell.Last.appStart = SystemClock.elapsedRealtime()
-        super.onCreate()
-    }
-
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().build()
 }

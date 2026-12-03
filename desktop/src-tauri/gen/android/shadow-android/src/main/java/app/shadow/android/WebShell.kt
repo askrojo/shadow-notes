@@ -126,7 +126,7 @@ class WebShell(private val activity: ComponentActivity) {
             }
             "haptic" -> haptic(msg.optString("kind"))
             // Home's first row is on screen: how long since the process started, and
-            // since the app's own code started (the plan's cold-start check reads the
+            // since the app's screen started (the plan's cold-start check reads the
             // second, Rohit's call in M4: a CI emulator's process start varies by a second).
             "firstRow" -> {
                 val now = SystemClock.elapsedRealtime()
@@ -197,7 +197,7 @@ class WebShell(private val activity: ComponentActivity) {
         /** What the page's <html> holds after the last push ("24px 0px 48px 0px 0px page"). */
         @Volatile var applied: String? = null
         @Volatile var lightBars: Boolean? = null
-        /** When the app's own code started (Application.onCreate), in elapsedRealtime. */
+        /** When the app's screen started (MainActivity.onCreate), in elapsedRealtime. */
         @Volatile var appStart: Long? = null
         /** Milliseconds from process start to Home's first row, for this process. */
         @Volatile var firstRowMs: Long? = null

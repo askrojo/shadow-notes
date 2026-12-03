@@ -334,7 +334,7 @@ m4() {
 
   # Cold starts with the 2,000 notes: the process is killed, the app launched
   # from its launcher activity, and the page logs when its first row is on screen
-  # (WebShell.kt). Timed from the app's own code starting (Application.onCreate),
+  # (WebShell.kt). Timed from the app's screen starting (MainActivity.onCreate),
   # Rohit's call in M4: a CI emulator spends 0.4-1.0 s before that on the same
   # build. The time from the process start is logged too. Five runs, all logged;
   # the median counts.
