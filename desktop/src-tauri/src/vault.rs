@@ -50,11 +50,18 @@ pub struct Hit {
     pub title: String,
     /// The first line of the note that mentions the first search word.
     pub snippet: String,
+    /// When the note last changed (ms since 1970), where the search knows it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub modified: Option<i64>,
 }
 
 impl Hit {
     pub(crate) fn new(rank: u8, path: String, title: String, snippet: String) -> Self {
-        Self { rank, path, title, snippet }
+        Self { rank, path, title, snippet, modified: None }
+    }
+    /// A match from shadow-core's search index (already in order).
+    pub(crate) fn found(f: shadow_core::search::Found) -> Self {
+        Self { rank: u8::from(!f.in_title), path: f.path, title: f.title, snippet: f.snippet, modified: Some(f.modified) }
     }
     /// Search order: name matches first, then by title.
     pub(crate) fn order(&self) -> (u8, String) {
@@ -392,14 +399,14 @@ impl Vault {
             // The agent instruction files go after real notes.
             let base = if matches!(path_lc.as_str(), "agents.md" | "claude.md") { 2 } else { 0 };
             if words.iter().all(|w| path_lc.contains(w)) {
-                hits.push(Hit { rank: base, path, title, snippet: String::new() });
+                hits.push(Hit::new(base, path, title, String::new()));
                 continue;
             }
             let Ok(text) = read_text(&self.root.join(&path)) else { continue };
             let text_lc = text.to_lowercase();
             if words.iter().all(|w| path_lc.contains(w) || text_lc.contains(w)) {
                 let snippet = snippet_around(&text, &words[0]);
-                hits.push(Hit { rank: base + 1, path, title, snippet });
+                hits.push(Hit::new(base + 1, path, title, snippet));
             }
         }
         hits.sort_by_key(|h| (h.rank, h.title.to_lowercase()));

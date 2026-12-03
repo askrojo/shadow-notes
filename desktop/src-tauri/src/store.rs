@@ -11,6 +11,7 @@ use crate::attachments;
 use crate::folder::{Folder, Home};
 use crate::vault::{decode, Entry, Hit, Kind, Result, Saved, Trashed, INBOX, MAX_NOTE_BYTES};
 use shadow_core::home::{self, Index, Row};
+use shadow_core::search::SearchIndex;
 use shadow_core::storage::{ensure_dirs, join, split, Storage};
 use shadow_core::time::Stamp;
 use shadow_core::{names, trash, write};
@@ -19,6 +20,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 const FROM: &str = ".from";
+/// How long a listing stays fresh enough for search (a search per keystroke
+/// shouldn't list every folder again).
+const LISTING_FRESH: std::time::Duration = std::time::Duration::from_secs(2);
 const SKIPPED: [&str; 1] = ["node_modules"];
 
 fn err<E: std::fmt::Display>(e: E) -> String {
@@ -63,6 +67,14 @@ struct Inner {
     /// Set by the first Home listing of this launch, which may come from the index.
     listed: AtomicBool,
     notify: Notify,
+    /// Every note's text for search (plan M6), loaded on first use, and where it is
+    /// kept between launches (app-private storage, next to the Home index).
+    search: Mutex<Option<SearchIndex>>,
+    search_file: Option<PathBuf>,
+    /// The last full listing and when it was made, for search.
+    rows: Mutex<Option<(std::time::Instant, Vec<Row>)>>,
+    /// The search index is being filled in the background.
+    warming: AtomicBool,
 }
 
 impl StoreFolder {
@@ -93,10 +105,14 @@ impl StoreFolder {
                 label,
                 write_lock: Mutex::new(()),
                 index: Mutex::new(index),
+                search_file: index_file.as_ref().map(|f| f.with_file_name("search-index.json")),
                 index_file,
                 filling: AtomicBool::new(false),
                 listed: AtomicBool::new(false),
                 notify,
+                search: Mutex::new(None),
+                rows: Mutex::new(None),
+                warming: AtomicBool::new(false),
             }),
         })
     }
@@ -145,6 +161,37 @@ impl StoreFolder {
         }
     }
 
+    /// Every note, from a listing at most [`LISTING_FRESH`] old.
+    fn rows(&self) -> Result<Vec<Row>> {
+        if let Some((at, rows)) = &*self.inner.rows.lock().unwrap_or_else(|e| e.into_inner()) {
+            if at.elapsed() < LISTING_FRESH {
+                return Ok(rows.clone());
+            }
+        }
+        let listing = self.inner.index.lock().unwrap_or_else(|e| e.into_inner()).scan(self.s()).map_err(err)?;
+        self.inner.fresh(&listing.notes);
+        Ok(listing.notes)
+    }
+
+    /// Fills the search index on a thread of its own, a few seconds after Home is
+    /// up, so the first search needn't read every note.
+    fn warm_search(&self, rows: Vec<Row>) {
+        if self.inner.warming.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let inner = self.inner.clone();
+        let spawned = std::thread::Builder::new().name("shadow-search".into()).spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(3));
+            if let Err(e) = inner.with_search(&rows, |_| ()) {
+                eprintln!("shadow notes: search index not filled: {e}");
+            }
+            inner.warming.store(false, Ordering::SeqCst);
+        });
+        if spawned.is_err() {
+            self.inner.warming.store(false, Ordering::SeqCst);
+        }
+    }
+
     /// The rescan after a cold start showed `shown`: reads what is new and tells the
     /// page when Home differs.
     fn rescan(&self, shown: &home::Listing) {
@@ -156,6 +203,8 @@ impl StoreFolder {
                 return;
             }
         };
+        self.inner.fresh(&listing.notes);
+        self.warm_search(listing.notes.clone());
         let same = Index::same(shown, &listing);
         eprintln!(
             "shadow notes: Home rescanned {} notes in {} ms ({})",
@@ -199,6 +248,48 @@ impl StoreFolder {
 }
 
 impl Inner {
+    /// Remembers a full listing for search.
+    fn fresh(&self, rows: &[Row]) {
+        *self.rows.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), rows.to_vec()));
+    }
+
+    /// The app changed the folder: the next search lists it again.
+    fn changed(&self) {
+        *self.rows.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    /// Brings the search index up to date with `rows` (reading new and changed
+    /// notes), saves it if anything changed, and runs `then` on it.
+    fn with_search<T>(&self, rows: &[Row], then: impl FnOnce(&SearchIndex) -> T) -> Result<T> {
+        let mut guard = self.search.lock().unwrap_or_else(|e| e.into_inner());
+        let index = guard.get_or_insert_with(|| {
+            self.search_file
+                .as_ref()
+                .and_then(|f| std::fs::read(f).ok())
+                .map(|b| SearchIndex::from_json(&b))
+                .unwrap_or_default()
+        });
+        let t = std::time::Instant::now();
+        let u = index.update(self.s.as_ref(), rows).map_err(err)?;
+        if u.changed() {
+            eprintln!(
+                "shadow notes: search index: read {}, renamed {}, forgot {} in {} ms ({} notes)",
+                u.read,
+                u.renamed,
+                u.forgotten,
+                t.elapsed().as_millis(),
+                index.len()
+            );
+            if let Some(f) = &self.search_file {
+                let tmp = f.with_extension("tmp");
+                if std::fs::write(&tmp, index.to_json()).and_then(|_| std::fs::rename(&tmp, f)).is_err() {
+                    eprintln!("shadow notes: could not save the search index");
+                }
+            }
+        }
+        Ok(then(index))
+    }
+
     fn save_index(&self) {
         let Some(f) = &self.index_file else { return };
         let json = self.index.lock().unwrap_or_else(|e| e.into_inner()).to_json();
@@ -230,6 +321,7 @@ impl Folder for StoreFolder {
     }
 
     fn write_note(&self, rel: &str, content: &str, expected: Option<&str>) -> Result<Saved> {
+        self.inner.changed();
         note_path(rel)?;
         let _guard = self.inner.write_lock.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(expected) = expected {
@@ -264,6 +356,7 @@ impl Folder for StoreFolder {
     }
 
     fn create_note(&self, folder: &str, title: &str) -> Result<String> {
+        self.inner.changed();
         self.need_dir(folder)?;
         let now = Stamp::now();
         let taken = self.names_in(folder)?;
@@ -274,6 +367,7 @@ impl Folder for StoreFolder {
     }
 
     fn create_folder(&self, parent: &str, name: &str) -> Result<String> {
+        self.inner.changed();
         self.need_dir(parent)?;
         let stem = names::stem_for_title(name, "", Stamp::now());
         let taken = self.names_in(parent)?;
@@ -283,6 +377,7 @@ impl Folder for StoreFolder {
     }
 
     fn rename(&self, rel: &str, new_name: &str) -> Result<String> {
+        self.inner.changed();
         visible(rel)?;
         if rel.is_empty() {
             return Err("cannot rename the notes folder".into());
@@ -307,6 +402,7 @@ impl Folder for StoreFolder {
     }
 
     fn move_to(&self, rel: &str, folder: &str) -> Result<String> {
+        self.inner.changed();
         visible(rel)?;
         if rel.is_empty() {
             return Err("cannot move the notes folder".into());
@@ -328,32 +424,17 @@ impl Folder for StoreFolder {
         self.s().move_to(rel, folder).map_err(err)
     }
 
+    /// Every word in the title or the text, from the search index (plan M6): brought
+    /// up to date first against a listing at most 2 s old, so outside changes and
+    /// renames show.
     fn search(&self, query: &str, limit: usize) -> Result<Vec<Hit>> {
-        let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
-        let mut notes = Vec::new();
-        crate::vault::collect_notes(&self.tree()?, &mut notes);
-        let mut hits = Vec::new();
-        for path in notes {
-            let title = home::title_of(&path);
-            let path_lc = path.to_lowercase();
-            let base = if matches!(path_lc.as_str(), "agents.md" | "claude.md") { 2 } else { 0 };
-            if words.iter().all(|w| path_lc.contains(w)) {
-                hits.push(Hit::new(base, path, title, String::new()));
-                continue;
-            }
-            let Ok(text) = self.read_text(&path) else { continue };
-            let text_lc = text.to_lowercase();
-            if words.iter().all(|w| path_lc.contains(w) || text_lc.contains(w)) {
-                let snippet = crate::vault::snippet_around(&text, &words[0]);
-                hits.push(Hit::new(base + 1, path, title, snippet));
-            }
-        }
-        hits.sort_by_key(|h| h.order());
-        hits.truncate(limit);
-        Ok(hits)
+        let rows = self.rows()?;
+        let found = self.inner.with_search(&rows, |i| i.query(query, limit))?;
+        Ok(found.into_iter().map(Hit::found).collect())
     }
 
     fn delete(&self, rel: &str) -> Result<()> {
+        self.inner.changed();
         visible(rel)?;
         if rel.is_empty() {
             return Err("cannot delete the notes folder".into());
@@ -370,6 +451,7 @@ impl Folder for StoreFolder {
     }
 
     fn restore(&self, id: &str) -> Result<String> {
+        self.inner.changed();
         trash::restore(self.s(), id).map_err(err)
     }
 
@@ -382,6 +464,7 @@ impl Folder for StoreFolder {
     }
 
     fn discard(&self, rel: &str) -> Result<bool> {
+        self.inner.changed();
         visible(rel)?;
         if rel.is_empty() || rel.eq_ignore_ascii_case(INBOX) {
             return Ok(false);
@@ -424,6 +507,8 @@ impl Folder for StoreFolder {
             stale.len()
         );
         self.fill_later(stale);
+        self.inner.fresh(&listing.notes);
+        self.warm_search(listing.notes.clone());
         Ok(Home { notes: listing.notes, folders: listing.folders })
     }
 
@@ -671,6 +756,40 @@ mod tests {
         wait_for_previews(&f);
         let h = f.home().unwrap();
         assert_eq!(h.notes.len(), 6);
+    }
+
+    #[test]
+    fn search_follows_saves_renames_and_outside_changes() {
+        let (dir, f, _) = folder();
+        f.create_folder("", "Work").unwrap();
+        let a = f.create_note("Work", "Client call").unwrap();
+        f.write_note(&a, "Move launch to Friday", None).unwrap();
+        let b = f.create_note("", "Groceries").unwrap();
+        f.write_note(&b, "Milk and eggs", None).unwrap();
+        let hits = f.search("launch", 50).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!((hits[0].path.as_str(), hits[0].snippet.as_str()), ("Work/Client call.md", "Move launch to Friday"));
+        assert!(hits[0].modified.is_some());
+        // The app's own save shows at once (no waiting for the listing to go stale).
+        f.write_note(&b, "Milk and saffron", Some("Milk and eggs")).unwrap();
+        assert_eq!(f.search("saffron", 50).unwrap()[0].path, "Groceries.md");
+        assert!(f.search("eggs", 50).unwrap().is_empty());
+        // A rename through the app.
+        let r = f.rename(&a, "Ramme site call").unwrap();
+        let paths = |q: &str| f.search(q, 50).unwrap().into_iter().map(|h| h.path).collect::<Vec<_>>();
+        assert_eq!(paths("friday"), [r.clone()]);
+        assert_eq!(paths("ramme"), [r.clone()]);
+        // Another app writes a note while the app runs: found once the listing is
+        // older than 2 s (or at once after the app's next change).
+        std::fs::write(dir.path().join("notes/Work/From agent.md"), "Written by an agent: saffron rice").unwrap();
+        std::thread::sleep(LISTING_FRESH + std::time::Duration::from_millis(100));
+        assert_eq!(paths("saffron"), ["Work/From agent.md", "Groceries.md"]);
+        // Deleted notes go from the results.
+        f.delete("Groceries.md").unwrap();
+        assert_eq!(paths("saffron"), ["Work/From agent.md"]);
+        // Kept between launches, next to the Home index.
+        drop(f);
+        assert!(dir.path().join("search-index.json").exists());
     }
 
     #[test]
