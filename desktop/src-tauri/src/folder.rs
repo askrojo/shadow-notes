@@ -114,3 +114,121 @@ mod on_disk {
         }
     }
 }
+
+/// A folder still being opened on a thread of its own, so the window (and the
+/// page's saved first screen) need not wait for it: every call waits until it is
+/// open, then goes to it. On Android, opening the picked folder takes a few hundred
+/// milliseconds of storage calls (plan C1 recovery among them).
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub struct Later {
+    cell: std::sync::Mutex<Option<std::result::Result<std::sync::Arc<dyn Folder>, String>>>,
+    ready: std::sync::Condvar,
+}
+
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+impl Later {
+    /// Opens the folder with `open` on a new thread.
+    pub fn open<F>(open: F) -> std::sync::Arc<Later>
+    where
+        F: FnOnce() -> std::result::Result<std::sync::Arc<dyn Folder>, String> + Send + 'static,
+    {
+        let later = std::sync::Arc::new(Later { cell: std::sync::Mutex::new(None), ready: std::sync::Condvar::new() });
+        let me = later.clone();
+        let spawned = std::thread::Builder::new().name("shadow-open".into()).spawn(move || {
+            let opened = open();
+            *me.cell.lock().unwrap_or_else(|e| e.into_inner()) = Some(opened);
+            me.ready.notify_all();
+        });
+        if let Err(e) = spawned {
+            *later.cell.lock().unwrap_or_else(|e| e.into_inner()) = Some(Err(format!("could not open the notes folder: {e}")));
+        }
+        later
+    }
+
+    fn get(&self) -> std::result::Result<std::sync::Arc<dyn Folder>, String> {
+        let mut g = self.cell.lock().unwrap_or_else(|e| e.into_inner());
+        while g.is_none() {
+            g = self.ready.wait(g).unwrap_or_else(|e| e.into_inner());
+        }
+        g.clone().expect("set above")
+    }
+}
+
+impl Folder for Later {
+    fn info(&self) -> String {
+        self.get().map(|f| f.info()).unwrap_or_default()
+    }
+    fn tree(&self) -> Result<Vec<Entry>> {
+        self.get()?.tree()
+    }
+    fn read_note(&self, rel: &str) -> Result<String> {
+        self.get()?.read_note(rel)
+    }
+    fn note_modified(&self, rel: &str) -> Result<u64> {
+        self.get()?.note_modified(rel)
+    }
+    fn write_note(&self, rel: &str, content: &str, expected: Option<&str>) -> Result<Saved> {
+        self.get()?.write_note(rel, content, expected)
+    }
+    fn trash_copy(&self, rel: &str, content: &str) -> Result<()> {
+        self.get()?.trash_copy(rel, content)
+    }
+    fn create_note(&self, folder: &str, title: &str) -> Result<String> {
+        self.get()?.create_note(folder, title)
+    }
+    fn create_folder(&self, parent: &str, name: &str) -> Result<String> {
+        self.get()?.create_folder(parent, name)
+    }
+    fn rename(&self, rel: &str, new_name: &str) -> Result<String> {
+        self.get()?.rename(rel, new_name)
+    }
+    fn move_to(&self, rel: &str, folder: &str) -> Result<String> {
+        self.get()?.move_to(rel, folder)
+    }
+    fn search(&self, query: &str, limit: usize) -> Result<Vec<Hit>> {
+        self.get()?.search(query, limit)
+    }
+    fn delete(&self, rel: &str) -> Result<()> {
+        self.get()?.delete(rel)
+    }
+    fn trash(&self) -> Result<Vec<Trashed>> {
+        self.get()?.trash()
+    }
+    fn restore(&self, id: &str) -> Result<String> {
+        self.get()?.restore(id)
+    }
+    fn delete_forever(&self, id: &str) -> Result<()> {
+        self.get()?.delete_forever(id)
+    }
+    fn empty_trash(&self) -> Result<()> {
+        self.get()?.empty_trash()
+    }
+    fn discard(&self, rel: &str) -> Result<bool> {
+        self.get()?.discard(rel)
+    }
+    fn home(&self) -> Result<Home> {
+        self.get()?.home()
+    }
+}
+
+#[cfg(test)]
+mod later_tests {
+    use super::*;
+    use std::sync::Arc;
+
+    #[test]
+    fn calls_wait_for_the_folder_and_errors_carry_over() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().to_path_buf();
+        let later = Later::open(move || {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            let s = Arc::new(shadow_core::storage::fs::FsStorage::new(&root).map_err(|e| e.to_string())?);
+            Ok(Arc::new(crate::store::StoreFolder::open(s, "t".into(), None, Box::new(|| {}))?) as Arc<dyn Folder>)
+        });
+        let p = later.create_note("", "Hello").unwrap();
+        assert_eq!(later.home().unwrap().notes.len(), 1);
+        assert!(p.ends_with(".md"));
+        let failed = Later::open(|| Err("no folder".to_string()));
+        assert_eq!(failed.home().unwrap_err(), "no folder");
+    }
+}

@@ -488,20 +488,28 @@ pub fn run() {
                 if tree.is_empty() {
                     return Err("no notes folder was picked".into());
                 }
-                let storage = settle("open the picked notes folder", || shadow_android::saf::SafStorage::new(&tree, ""))?;
                 let handle = app.handle().clone();
                 let label = tree.rsplit("%3A").next().map(|p| p.replace("%2F", "/")).unwrap_or_default();
-                Arc::new(settle("open the picked notes folder", || {
-                    let handle = handle.clone();
-                    store::StoreFolder::open(
-                        Arc::new(storage.clone()),
-                        label.clone(),
-                        Some(data.join("home-index.json")),
-                        Box::new(move || {
-                            let _ = handle.emit("home-previews", ());
-                        }),
-                    )
-                })?)
+                let index = data.join("home-index.json");
+                // Opened on a thread of its own, so the window (and the page's saved
+                // first screen) need not wait; the page's calls wait for it instead.
+                folder::Later::open(move || {
+                    let t = std::time::Instant::now();
+                    let storage = settle("open the picked notes folder", || shadow_android::saf::SafStorage::new(&tree, ""))?;
+                    let opened = settle("open the picked notes folder", || {
+                        let handle = handle.clone();
+                        store::StoreFolder::open(
+                            Arc::new(storage.clone()),
+                            label.clone(),
+                            Some(index.clone()),
+                            Box::new(move || {
+                                let _ = handle.emit("home-previews", ());
+                            }),
+                        )
+                    })?;
+                    eprintln!("shadow notes: notes folder open after {} ms (on its own thread)", t.elapsed().as_millis());
+                    Ok(Arc::new(opened) as Arc<dyn folder::Folder>)
+                })
             };
             #[cfg(not(target_os = "android"))]
             let notes: Arc<dyn folder::Folder> = vault.clone();
