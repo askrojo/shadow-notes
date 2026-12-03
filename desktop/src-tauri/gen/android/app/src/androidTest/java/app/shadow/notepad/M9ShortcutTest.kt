@@ -319,12 +319,25 @@ class M9ShortcutTest {
         backToHome()
     }
 
-    private fun launcherPkg(): Pattern = Pattern.compile(Pattern.quote(device.launcherPackageName ?: "com.android.launcher3"))
+    /**
+     * The launcher's package. UiDevice.launcherPackageName can name Settings' FallbackHome
+     * (it does on the API 30 image), so ask which activity answers HOME, and keep to
+     * anything but this app if that fails too.
+     */
+    private fun launcherPkg(): Pattern {
+        val home = ctx.packageManager.resolveActivity(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+            android.content.pm.PackageManager.MATCH_DEFAULT_ONLY
+        )?.activityInfo?.packageName
+        val pkg = home?.takeIf { it != "android" && it != "com.android.settings" }
+        return if (pkg != null) Pattern.compile(Pattern.quote(pkg)) else Pattern.compile("^(?!" + Pattern.quote(ctx.packageName) + "$).*")
+    }
 
     /** The app's icon in the launcher's app list (swipe up from Home, scroll if need be). */
     private fun findInAppList(): UiObject2 {
         val pkg = launcherPkg()
         val me = By.text("shadow notes").pkg(pkg)
+        Log.i(TAG, "  launcher: $pkg")
         device.findObject(me)?.let { return it }
         val w = device.displayWidth
         val h = device.displayHeight
@@ -338,7 +351,7 @@ class M9ShortcutTest {
             device.findObject(me)?.let { return it }
         }
         shot("missing-app-in-launcher")
-        fail("shadow notes is not in the launcher's app list (launcher ${device.launcherPackageName})")
+        fail("shadow notes is not in the launcher's app list (launcher ${launcherPkg()}, UiDevice says ${device.launcherPackageName})")
         throw IllegalStateException()
     }
 

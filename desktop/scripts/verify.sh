@@ -805,6 +805,13 @@ icon_check() {
   # Which file the round icon is in each configuration, and that each is an adaptive
   # icon with a monochrome layer.
   "$bt/aapt2" dump resources "$apk" > "$out/resources-$name.txt" 2>&1
+  # apkanalyzer prints a reference as its id (@ref/0x7f0d0001): name it from the table.
+  local ref; ref=$(echo "$round" | grep -oE '0x[0-9a-f]{8}')
+  if [ -n "$ref" ]; then
+    local rname; rname=$(grep -m1 -E "resource $ref " "$out/resources-$name.txt" | awk '{print $3}')
+    echo "  $name: roundIcon $ref is @$rname"
+    [ -n "$rname" ] && round="android:roundIcon=\"@$rname\""
+  fi
   local files; files=$(grep -A6 -E "resource 0x[0-9a-f]+ mipmap/ic_launcher_round$" "$out/resources-$name.txt" | grep -oE "res/[^ ]+" | sort -u)
   echo "$files" | sed "s/^/    ic_launcher_round -> /"
   local ok=1 f
