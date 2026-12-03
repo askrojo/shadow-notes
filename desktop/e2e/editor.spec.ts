@@ -187,3 +187,29 @@ test('landscape keyboard: the folder line goes, the bar stays (plan W5)', async 
   }
   await shots(page, 'keyboard');
 });
+
+test('rotation: turning between one pane and two keeps the note, its cursor and text (plan W7)', async ({ page }) => {
+  await openHome(page);
+  await row(page, 'Ideas/Book ideas.md').click();
+  await page.locator('.ph-editor .tiptap').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' mid-edit');
+  const mark = () =>
+    page.evaluate(() => {
+      const el = document.querySelector('.ph-editor .tiptap') as HTMLElement & { __kept?: number };
+      const sel = window.getSelection()!;
+      return { kept: el.__kept ?? null, focused: el.contains(document.activeElement), at: sel.anchorOffset, text: sel.anchorNode?.textContent ?? '' };
+    });
+  await page.evaluate(() => ((document.querySelector('.ph-editor .tiptap') as HTMLElement & { __kept?: number }).__kept = 1));
+  const before = await mark();
+  const { width, height } = page.viewportSize()!;
+  await page.setViewportSize({ width: height, height: width });
+  await page.waitForTimeout(300);
+  const after = await mark();
+  // The same editor (not a new one that read the file again), the cursor where it was.
+  expect(after).toEqual(before);
+  expect(after.kept).toBe(1);
+  await page.keyboard.type(' kept');
+  await expect(page.locator('.ph-editor .tiptap')).toContainText('mid-edit kept');
+  await shots(page, 'rotated');
+});

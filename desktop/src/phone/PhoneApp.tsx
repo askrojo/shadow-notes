@@ -560,20 +560,21 @@ export default function PhoneApp() {
 
   return (
     <div className={`ph mobile ph-${wc}${short ? ' ph-short' : ''}`} ref={rootRef}>
-      {twoPane ? (
-        <div className="ph-two">
-          <section className="ph-pane-list">{home}</section>
-          <section className="ph-pane-note">
+      {/* One tree for both layouts, the note always in the second slot: when the
+          window turns between one pane and two (a phone on its side, split screen),
+          the open note stays mounted, with its cursor, scroll and undo (plan W7). */}
+      <div className={twoPane ? 'ph-two' : 'ph-col'}>
+        {twoPane || !open ? <section className={twoPane ? 'ph-pane-list' : 'ph-solo'}>{home}</section> : null}
+        {twoPane || open ? (
+          <section className={twoPane ? 'ph-pane-note' : 'ph-solo'}>
             {editor ?? (
               <div className="ph-empty ph-select" data-test="select">
                 <b>Select a note or start a new one.</b>
               </div>
             )}
           </section>
-        </div>
-      ) : (
-        <div className="ph-col">{open ? editor : home}</div>
-      )}
+        ) : null}
+      </div>
 
       {panel === 'trash' && <TrashPanel onClose={() => setPanel(null)} onChanged={() => void refresh()} onEmpty={() => setSheet({ kind: 'emptyTrash' })} say={say} />}
       {panel === 'settings' && <SettingsPanel onClose={() => setPanel(null)} />}

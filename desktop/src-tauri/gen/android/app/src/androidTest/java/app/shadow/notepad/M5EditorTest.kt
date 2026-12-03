@@ -220,6 +220,14 @@ class M5EditorTest {
         val textBefore = uiString("text")
         Log.i(TAG, "before rotating: $path, cursor $cursor of $chars, keyboard ${ui("ime")}, ${ui("width")} window")
         shot("1-before-rotate")
+        try {
+            checkRotation(path, cursor, chars, textBefore)
+        } finally {
+            rotate(0)
+        }
+    }
+
+    private fun checkRotation(path: String, cursor: Int?, chars: Int?, textBefore: String?) {
         rotate(1)
         // The page reports again every 400 ms with a note open.
         Thread.sleep(1_000)
@@ -237,30 +245,32 @@ class M5EditorTest {
         Thread.sleep(1_500)
         assertTrue("the edit is not in the file", read(path).contains("rotation check kept"))
         Log.i(TAG, "PASS rotation keeps the cursor and text")
-        rotate(0)
     }
 
     @Test
     fun test3_landscapeKeyboardKeepsTheBar() {
         ensureHome()
         openRow("row")
-        rotate(1)
-        tapCss("body")
-        // The keyboard up, as the page sees it.
-        if (!waitUntil(6_000) { ui("ime") == true }) {
+        try {
+            rotate(1)
             tapCss("body")
-            waitUntil(6_000) { ui("ime") == true }
+            // The keyboard up, as the page sees it.
+            if (!waitUntil(6_000) { ui("ime") == true }) {
+                tapCss("body")
+                waitUntil(6_000) { ui("ime") == true }
+            }
+            Thread.sleep(1_500)
+            shot("3-landscape-keyboard")
+            val short = ui("short") == true
+            Log.i(TAG, "landscape with the keyboard: keyboard ${ui("ime")}, short window $short, folder line shown ${ui("whereShown")}, bar at ${ui("bar")}, ${ui("width")} window")
+            assertTrue("the keyboard did not come up (ui: ${WebShell.Last.ui})", ui("ime") == true)
+            assertTrue("the formatting bar is gone with the keyboard up", ui("bar") is String)
+            if (short) assertTrue("the folder line still shows on a short window with the keyboard up", ui("whereShown") == false)
+            Log.i(TAG, "PASS landscape keyboard keeps the bar${if (short) " and hides the folder line" else " (a tall window: the folder line stays)"}")
+            key("KEYCODE_ESCAPE")
+        } finally {
+            rotate(0)
         }
-        Thread.sleep(1_500)
-        shot("3-landscape-keyboard")
-        val short = ui("short") == true
-        Log.i(TAG, "landscape with the keyboard: keyboard ${ui("ime")}, short window $short, folder line shown ${ui("whereShown")}, bar at ${ui("bar")}, ${ui("width")} window")
-        assertTrue("the keyboard did not come up (ui: ${WebShell.Last.ui})", ui("ime") == true)
-        assertTrue("the formatting bar is gone with the keyboard up", ui("bar") is String)
-        if (short) assertTrue("the folder line still shows on a short window with the keyboard up", ui("whereShown") == false)
-        Log.i(TAG, "PASS landscape keyboard keeps the bar${if (short) " and hides the folder line" else " (a tall window: the folder line stays)"}")
-        key("KEYCODE_ESCAPE")
-        rotate(0)
     }
 
     @Test

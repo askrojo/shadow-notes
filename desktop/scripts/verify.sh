@@ -391,7 +391,7 @@ m5() {
       fail "Playwright editor" "see playwright.log"
     fi
     for v in phone-portrait phone-landscape tablet-portrait tablet-landscape; do
-      for t in "formatting bar" "autosave: typing" "autosave: leaving" "discard empty notes" "rename after 3 s" "rename on close" "landscape keyboard"; do
+      for t in "formatting bar" "autosave: typing" "autosave: leaving" "discard empty notes" "rename after 3 s" "rename on close" "landscape keyboard" "rotation"; do
         if grep -E "✓.*\[$v\].*› $t" "$out/playwright.log" > /dev/null; then pass "  Playwright $v: $t"
         else fail "  Playwright $v: $t" "did not run or did not pass"; fi
       done
@@ -416,7 +416,7 @@ m5() {
   check "landscape keyboard" "instrumented: on its side with the keyboard up, the formatting bar stays and (short window) the folder line goes"
   check "rename after 3 s" "instrumented: changing the title renames exactly one file, 3 s after the last title edit (find before/after)"
   check "rename on close" "instrumented: a title changed just before closing renames exactly one file when the note closes"
-  check "empty new note" "instrumented: a new note left empty is discarded"
+  check "an empty new note" "instrumented: a new note left empty is discarded"
   grep -E "ls: |after 3 s: |closed [0-9]+ ms" "$out/device-test.log" | sed 's/^ */    /' >> "$results"
 
   # 2. always_finish_activities 1, type, press Home, am kill, relaunch: the text is

@@ -26,6 +26,7 @@ html.android body { background: var(--bg); }
 
 /* One pane; on a medium window one centred column. */
 .ph-col { height: 100%; position: relative; }
+.ph-solo { height: 100%; position: relative; }
 .ph-medium .ph-col { max-width: 640px; margin: 0 auto; border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
 
 /* Two panes: the list, then the note. */
