@@ -629,6 +629,7 @@ m7() {
   check "two pictures" "instrumented: two pictures (SEND_MULTIPLE) copied into Attachments/YYYY-MM/ and linked from one Inbox note"
   check "screenshots: dark and landscape" "instrumented: the sheet in dark mode and in landscape"
   check "200 MB video" "instrumented: a 200 MB video is copied byte for byte off the main thread"
+  check "the saved sheet closed by itself" "instrumented: the saved sheet closes by itself after 6 s"
   grep -E "big video: " "$out/device-test.log" | sed 's/^ */- info: /' >> "$results"
 
   # 3. Plan: "A 200 MB video share gives adb logcat -d | grep -c ANR = 0" (the log of

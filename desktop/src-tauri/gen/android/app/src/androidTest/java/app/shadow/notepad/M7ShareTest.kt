@@ -171,10 +171,17 @@ class M7ShareTest {
         Thread.sleep(400)
     }
 
-    private fun waitSheetGone() {
-        device.wait(Until.gone(text("saved to inbox|already in inbox|removed")), 12_000)
+    /** Tests 2 to 4 hold the sheet open (see [ShareActivity.closeAfterMs]) and close it
+     *  with Back; test 5 leaves the 6 s countdown on and checks the sheet closes itself. */
+    private fun waitSheetGone(byItself: Boolean = false) {
+        val sheet = text("saved to inbox|already in inbox|removed")
+        if (!byItself && device.hasObject(sheet)) device.pressBack()
+        assertTrue("the sheet did not close", device.wait(Until.gone(sheet), 12_000))
         Thread.sleep(300)
     }
+
+    /** Long enough for the slowest emulator to get through a test's checks. */
+    private fun holdSheet() { ShareActivity.closeAfterMs = 120_000 }
 
     @Test
     fun test1_pickFolder() {
@@ -206,6 +213,7 @@ class M7ShareTest {
 
     @Test
     fun test2_sharedLinkThenUndo() {
+        holdSheet()
         val before = files()
         shareText("https://youtube.com/watch?v=undo", "Undo me")
         waitSaved("a shared link")
@@ -226,6 +234,7 @@ class M7ShareTest {
 
     @Test
     fun test3_highlightOpenThenSamePage() {
+        holdSheet()
         shareText("“Quiet tools last longer than loud ones.” https://example.com/quiet-tools#:~:text=Quiet", "Quiet tools")
         waitSaved("a highlight")
         val note = "Inbox/Quiet tools.md"
@@ -255,6 +264,7 @@ class M7ShareTest {
 
     @Test
     fun test4_picturesDarkAndLandscape() {
+        holdSheet()
         val a = picture("Red square.png", Color.rgb(227, 66, 52))
         val b = picture("Blue square.png", Color.rgb(52, 120, 227))
         share {
@@ -301,6 +311,7 @@ class M7ShareTest {
 
     @Test
     fun test5_bigVideoOffTheMainThread() {
+        ShareActivity.closeAfterMs = ShareActivity.CLOSE_AFTER_MS
         val dir = File(ctx.cacheDir, "m7").apply { mkdirs() }
         val big = File(dir, "Big video.mp4")
         // 200 MB with something in every block, so the copy is real work.
@@ -351,7 +362,8 @@ class M7ShareTest {
         Log.i(TAG, "big video: copied 200 MB in $ms ms; the main thread's longest stall was $worst ms")
         assertTrue("the main thread stalled $worst ms during the copy", worst < 2_000)
         Log.i(TAG, "PASS 200 MB video copied to $path off the main thread ($ms ms, longest main-thread stall $worst ms), linked from $note")
-        waitSheetGone()
+        waitSheetGone(byItself = true)
+        Log.i(TAG, "PASS the saved sheet closed by itself")
         big.delete()
         DocumentsContract.deleteDocument(ctx.contentResolver, doc(path))
     }

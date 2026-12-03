@@ -319,7 +319,7 @@ class ShareActivity : ComponentActivity() {
         val start = SystemClock.uptimeMillis()
         val tick = object : Runnable {
             override fun run() {
-                val left = (1000 - (SystemClock.uptimeMillis() - start) * 1000 / CLOSE_AFTER_MS).toInt()
+                val left = (1000 - (SystemClock.uptimeMillis() - start) * 1000 / closeAfterMs).toInt()
                 if (left <= 0) {
                     Log.i(TAG, "sheet closed by itself")
                     sheet.dismiss()
@@ -443,5 +443,8 @@ class ShareActivity : ComponentActivity() {
         const val MAX_FILE_BYTES = 200L * 1024 * 1024
         const val MAX_FILES = 20
         const val CLOSE_AFTER_MS = 6_000L
+        /** How long the saved sheet stays up. The share tests make it longer, so a slow
+         *  emulator can't run out the clock between their checks. */
+        @Volatile var closeAfterMs = CLOSE_AFTER_MS
     }
 }
