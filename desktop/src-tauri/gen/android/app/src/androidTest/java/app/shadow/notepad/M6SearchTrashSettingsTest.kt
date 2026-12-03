@@ -280,6 +280,8 @@ class M6SearchTrashSettingsTest {
             expect("Back from the note did not return to the results") { ui("search") == "launch" && uiInt("hits") == 1 }
         }
         device.pressBack()
+        // Two panes: the note beside the results has the keyboard up, which Back puts away first.
+        if (!waitUntil(2_000) { ui("search") == null }) device.pressBack()
         expect("Back did not close search") { ui("search") == null && WebShell.Last.ui?.optString("screen") == "home" }
         Log.i(TAG, "PASS a result opens its note; Back returns to the results, then Home")
     }
