@@ -14,4 +14,6 @@
     <!-- The share sheet's "saved" tick. -->
     <color name="ok">#FF2E9E5B</color>
     <color name="ok_tile">#FFE3F3E9</color>
+    <!-- The launcher icon's tile: dark in light and dark mode alike (plan M9). -->
+    <color name="icon_tile">#FF1C1C1C</color>
 </resources>

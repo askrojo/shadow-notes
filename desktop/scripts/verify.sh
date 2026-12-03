@@ -795,6 +795,137 @@ m8() {
   done
 }
 
+# icon_check <apk> <name>: the plan's apkanalyzer check, and what the round icon is.
+icon_check() {
+  local apk="$1" name="$2" log="$out/manifest-$2.xml"
+  "$apkanalyzer" manifest print "$apk" > "$log" 2>&1
+  local round; round=$(grep -oE 'android:roundIcon="[^"]*"' "$log" | head -n 1)
+  local icon; icon=$(grep -oE 'android:icon="[^"]*"' "$log" | head -n 1)
+  echo "  $name: $icon $round"
+  # Which file the round icon is in each configuration, and that each is an adaptive
+  # icon with a monochrome layer.
+  "$bt/aapt2" dump resources "$apk" > "$out/resources-$name.txt" 2>&1
+  local files; files=$(grep -A6 -E "resource 0x[0-9a-f]+ mipmap/ic_launcher_round$" "$out/resources-$name.txt" | grep -oE "res/[^ ]+" | sort -u)
+  echo "$files" | sed "s/^/    ic_launcher_round -> /"
+  local ok=1 f
+  [ -n "$files" ] || ok=0
+  for f in $files; do
+    case "$f" in *.xml) ;; *) ok=0 ;; esac
+    "$bt/aapt2" dump xmltree --file "$f" "$apk" > "$out/round-icon-$name.txt" 2>&1
+    grep -q "E: adaptive-icon" "$out/round-icon-$name.txt" && grep -q "E: monochrome" "$out/round-icon-$name.txt" || ok=0
+  done
+  if [ "$round" = 'android:roundIcon="@mipmap/ic_launcher_round"' ] && [ "$ok" = 1 ]; then
+    pass "apkanalyzer manifest print ($name APK): $round, which is the adaptive XML ($(echo $files | tr ' ' ',')) with foreground, background and monochrome"
+  else
+    fail "apkanalyzer manifest print ($name APK): roundIcon points at the adaptive XML" "got '${round:-none}' -> ${files:-nothing}; see manifest-$name.xml, round-icon-$name.txt"
+  fi
+}
+
+# ui_wait <regex> <seconds>: waits for the page's report (shadow-home "ui {...}") to match.
+ui_wait() {
+  local re="$1" n=$(( $2 * 2 ))
+  for _ in $(seq 1 "$n"); do
+    adb logcat -d -s shadow-home:I | grep ": ui " | grep -qE "$re" && return 0
+    sleep 0.5
+  done
+  return 1
+}
+
+m9() {
+  echo "Device: $label"
+  if [ -z "${ANDROID_HOME:-}" ] || [ -z "${NDK_HOME:-}" ] || ! device; then
+    skip "M9 device checks" "needs the Android SDK, NDK and a device on adb"
+    return
+  fi
+  debug_build || return
+
+  # 1. Plan: apkanalyzer manifest print $APK shows roundIcon pointing at the adaptive
+  # XML. The debug APK this job built, and the release one if M0 built it here.
+  if [ -z "$apkanalyzer" ] || [ -z "$bt" ]; then skip "apkanalyzer manifest print" "no apkanalyzer or build-tools"
+  else
+    local dapk; dapk=$(find "$android/app/build/outputs/apk" -name '*debug*.apk' | grep -v androidTest | head -n 1)
+    if [ -n "$dapk" ]; then icon_check "$dapk" debug; else fail "apkanalyzer manifest print" "no debug APK found"; fi
+    [ -f "$repo/out/M0/shadow-notes-aarch64.apk" ] && icon_check "$repo/out/M0/shadow-notes-aarch64.apk" release
+  fi
+
+  adb shell "rm -rf /sdcard/Documents/Shadow && mkdir -p /sdcard/Documents/Shadow/Work && printf -- '- [ ] Milk\n- [ ] Eggs\n' > /sdcard/Documents/Shadow/Groceries.md && printf '## Q1\n\n1. Android app\n' > /sdcard/Documents/Shadow/Work/Plan.md"
+
+  # 2. The instrumented test: the icon as Android loads it, the shortcut intents from a
+  # warm start, and the launcher (app list, long-press menu, both shortcuts).
+  GRADLE_EXTRA="-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true" connected_test M9ShortcutTest shadow-m9
+  check() { if grep -q "PASS $1" "$out/device-test.log"; then pass "  $2"; else fail "  $2" "see device-test.log and test-results/"; fi; }
+  check "picked" "instrumented: fresh install, pick Documents/Shadow"
+  check "icon" "instrumented: the icon and round icon load as adaptive icons with a monochrome layer"
+  check "warm new note" "instrumented: warm start, the New note shortcut's intent opens a new note"
+  check "warm search" "instrumented: warm start, the Search shortcut's intent opens search (over an open note)"
+  check "launcher:" "instrumented: launcher screenshot, the app in the app list"
+  check "long-press" "instrumented: long-press on the launcher icon shows New note and Search"
+  check "launcher Search" "instrumented: the launcher's Search shortcut opens search"
+  check "launcher New note" "instrumented: the launcher's New note shortcut opens a new note"
+
+  # 3. The shortcuts as Android publishes them to the launcher.
+  adb shell dumpsys shortcut > "$out/dumpsys-shortcut.log" 2>&1
+  local sc; sc=$(awk -v p="Package: $pkg" 'index($0, p) {on=1} on && /Package: / && !index($0, p) {on=0} on' "$out/dumpsys-shortcut.log")
+  echo "$sc" | grep -E "ShortcutInfo|intents=" | head -n 6 | sed 's/^ */  /'
+  if echo "$sc" | grep -q "id=new_note" && echo "$sc" | grep -q "id=search" && echo "$sc" | grep -q "app.shadow.notepad.NEW_NOTE" && echo "$sc" | grep -q "app.shadow.notepad.SEARCH"; then
+    pass "dumpsys shortcut: the manifest shortcuts new_note (NEW_NOTE) and search (SEARCH) are published"
+  else
+    fail "dumpsys shortcut shows new_note and search" "see dumpsys-shortcut.log"
+  fi
+
+  # 4. Cold start: the shortcuts' intents with the app not running.
+  local n=8
+  for a in "NEW_NOTE:new-note:\"open\":\"[^\"]*Untitled[^\"]*\"" "SEARCH:search:\"search\":\"\""; do
+    local act="${a%%:*}" rest="${a#*:}"; local shotname="${rest%%:*}" re="${rest#*:}"
+    adb shell am force-stop "$pkg"
+    sleep 2
+    adb logcat -c
+    echo "== am start -W -a app.shadow.notepad.$act -f 0x10008000 -n $pkg/.AccessActivity (cold)"
+    adb shell am start -W -a "app.shadow.notepad.$act" -f 0x10008000 -n "$pkg/.AccessActivity" > "$out/cold-$shotname.log" 2>&1
+    grep -E "Status|LaunchState|TotalTime" "$out/cold-$shotname.log" | sed 's/^/  /'
+    if ui_wait "$re" 40; then
+      sleep 1.5
+      adb exec-out screencap -p > "$out/$label-$n-$shotname-cold.png"
+      adb logcat -d -s shadow-settings:I | grep "shortcut:" | head -n 1 | sed 's/^.*: /  app: /'
+      pass "cold start: the $act shortcut intent opens $( [ "$act" = SEARCH ] && echo search || echo a new note )"
+    else
+      adb exec-out screencap -p > "$out/$label-$n-$shotname-cold.png"
+      adb logcat -d -s shadow-home:I | grep ": ui " | tail -n 1 | cut -c1-600
+      fail "cold start: the $act shortcut intent" "the page never showed it; see $label-$n-$shotname-cold.png"
+    fi
+    n=$((n + 1))
+  done
+
+  # 5. The splash, light and dark (cold start from the launcher's intent): best effort,
+  # it is on screen for well under a second.
+  for mode in no yes; do
+    adb shell cmd uimode night "$mode" > /dev/null
+    adb shell am force-stop "$pkg"
+    sleep 2
+    adb shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$pkg/.AccessActivity" > /dev/null 2>&1
+    sleep 0.15
+    adb exec-out screencap -p > "$out/$label-$n-splash$( [ $mode = yes ] && echo -dark ).png"
+    n=$((n + 1))
+    sleep 4
+  done
+  adb shell cmd uimode night no > /dev/null
+  echo "- info: splash screenshots are caught on the fly (best effort), not a check" >> "$results"
+
+  local crashes; crashes=$(adb logcat -d | grep -cE "Process: $pkg|Fatal signal.*\($pkg\)")
+  crashes=$((crashes + $(grep -cE "Process: $pkg|Fatal signal.*\($pkg\)" "$out/logcat.txt")))
+  if [ "$crashes" = 0 ]; then pass "no crash of the app in the whole run"
+  else fail "no crash in the whole run" "$crashes in logcat"; fi
+
+  adb uninstall "$pkg" > /dev/null 2>&1
+  adb uninstall "$pkg.test" > /dev/null 2>&1
+  adb pull /data/local/tmp/shadow-m9/. "$out/" > /dev/null 2>&1
+  for shot in 1-home 2-new-note-warm 3-search-warm 4-launcher 5-launcher-shortcuts 6-search-from-launcher 7-new-note-from-launcher 8-new-note-cold 9-search-cold; do
+    f="$out/$label-$shot.png"
+    if [ -s "$f" ] && [ "$(stat -c %s "$f")" -gt 10000 ]; then pass "screenshot: $label $shot"
+    else fail "screenshot: $label $shot" "not captured"; fi
+  done
+}
+
 finish() {
   echo >> "$results"
   echo "$M: $passed passed, $failed failed, $skipped skipped" | tee -a "$results"
@@ -813,6 +944,7 @@ for M in "$@"; do
     M6) begin M6; m6 ;;
     M7) begin M7; m7 ;;
     M8) begin M8; m8 ;;
+    M9) begin M9; m9 ;;
     *) echo "No checks written for $M yet."; exit 2 ;;
   esac
   finish || status=1

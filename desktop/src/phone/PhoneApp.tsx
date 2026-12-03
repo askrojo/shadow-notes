@@ -340,6 +340,22 @@ export default function PhoneApp() {
   // ---- Android: shares, Back, and what the tests read ----
   const shareRef = useRef<(s: Parameters<Parameters<typeof onShare>[0]>[0]) => void>(() => {});
   shareRef.current = (shared) => {
+    // The launcher's shortcuts (plan M9): New note, or Search.
+    if (shared.action) {
+      setSheet(null);
+      setPanel(null);
+      setDrawer(false);
+      if (shared.action === 'new') {
+        void newNote();
+      } else {
+        void (async () => {
+          if (open && !twoPane) await closeNote();
+          fromSearch.current = false;
+          setSearching(true);
+        })();
+      }
+      return;
+    }
     // The share sheet saved it already; Open shows the note.
     if (shared.open) {
       const path = shared.open;

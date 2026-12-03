@@ -8,9 +8,10 @@ import { isAndroid } from './platform';
 /**
  * What another app handed over with Android's Share menu. `files` are [path, mime type].
  * From the share sheet (ShareActivity.kt, plan M7) only `open` comes: the note it
- * saved, to show.
+ * saved, to show. From the launcher's shortcuts (plan M9) only `action` comes:
+ * `new` (a new note) or `search` (the search screen).
  */
-export type Shared = { text: string; subject: string; files: [string, string][]; open?: string };
+export type Shared = { text: string; subject: string; files: [string, string][]; open?: string; action?: 'new' | 'search' };
 
 /** Where a share went, as the Rust side reports it. */
 export type Outcome = { note: string; created: boolean; restored: boolean; added: number; skipped: number; warnings: string[] };
