@@ -792,7 +792,10 @@ mod tests {
         // older than 2 s (or at once after the app's next change).
         std::fs::write(dir.path().join("notes/Work/From agent.md"), "Written by an agent: saffron rice").unwrap();
         std::thread::sleep(LISTING_FRESH + std::time::Duration::from_millis(100));
-        assert_eq!(paths("saffron"), ["Work/From agent.md", "Groceries.md"]);
+        // Both match; which is newer can tie on a coarse clock, so order isn't checked.
+        let mut both = paths("saffron");
+        both.sort();
+        assert_eq!(both, ["Groceries.md", "Work/From agent.md"]);
         // Deleted notes go from the results.
         f.delete("Groceries.md").unwrap();
         assert_eq!(paths("saffron"), ["Work/From agent.md"]);
