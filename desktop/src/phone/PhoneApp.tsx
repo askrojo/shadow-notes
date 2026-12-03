@@ -362,20 +362,24 @@ export default function PhoneApp() {
       const r = rootRef.current?.querySelector(sel)?.getBoundingClientRect();
       return r && r.width ? `${Math.round(r.left + r.width / 2)},${Math.round(r.top + r.height / 2)}` : null;
     };
-    const t = window.setTimeout(
-      () =>
-        reportUi({
-          drawer,
-          screen,
-          width: wc,
-          open: open?.path ?? null,
-          sheet: sheet?.kind ?? null,
-          notes: data?.notes.length ?? -1,
-          menu: at('[data-test=menu]'),
-          row: at('.ph-row'),
-        }),
-      250,
-    );
+    let t = 0;
+    let tries = 0;
+    const send = () => {
+      const row = at('.ph-row');
+      reportUi({
+        drawer,
+        screen,
+        width: wc,
+        open: open?.path ?? null,
+        sheet: sheet?.kind ?? null,
+        notes: data?.notes.length ?? -1,
+        menu: at('[data-test=menu]'),
+        row,
+      });
+      // The rows can be drawn a moment after the listing arrives: report again when they are.
+      if (!row && data?.notes.length && screen === 'home' && ++tries < 20) t = window.setTimeout(send, 500);
+    };
+    t = window.setTimeout(send, 250);
     return () => window.clearTimeout(t);
   }, [drawer, screen, wc, open, sheet, data]);
 
