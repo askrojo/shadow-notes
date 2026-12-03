@@ -353,7 +353,19 @@ export default function PhoneApp() {
   }, [sheet, drawer]);
 
   // Save when the app leaves the screen: Android's onPause, hidden, or unloaded (plan M5).
-  useEffect(() => onLeave(() => void flush()), []);
+  useEffect(
+    () =>
+      onLeave(() => {
+        if (!editorRef.current) return;
+        // Logged, so the device checks show the save on leaving went through.
+        mark('leaving: saving the open note');
+        void flush().then(
+          () => mark('leaving: saved'),
+          (e) => mark(`leaving: not saved (${String(e)})`),
+        );
+      }),
+    [],
+  );
 
   const rootRef = useRef<HTMLDivElement>(null);
   const screen = panel ?? (open && !twoPane ? 'note' : 'home');

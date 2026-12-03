@@ -457,6 +457,9 @@ m5() {
     sleep 1
     adb exec-out screencap -p > "$out/$label-5-after-home.png"
     adb shell dumpsys activity activities | grep -E "app.shadow.notepad/.MainActivity" | head -n 3 | sed 's/^ */  activity: /' | tee -a "$out/kill.log"
+    # What the page had on screen just before (its text, its save state), for the log.
+    adb logcat -d -s shadow-home:I | grep ": ui " | grep '"open":"Kill check.md"' | tail -n 2 | sed 's/^.*: ui /  ui before kill: /' | cut -c1-600 | tee -a "$out/kill.log"
+    adb logcat -d | grep -E "shadow-home.*mark|shadow notes:|chromium.*Console|shadow-shell" | tail -n 15 | sed 's/^/  log: /' | tee -a "$out/kill.log"
     adb shell am kill "$pkg"
     sleep 1
     local pid; pid=$(adb shell pidof "$pkg" | tr -d '\r')
