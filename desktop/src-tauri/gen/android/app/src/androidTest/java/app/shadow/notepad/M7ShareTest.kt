@@ -311,7 +311,7 @@ class M7ShareTest {
 
     @Test
     fun test5_bigVideoOffTheMainThread() {
-        ShareActivity.closeAfterMs = ShareActivity.CLOSE_AFTER_MS
+        holdSheet()
         val dir = File(ctx.cacheDir, "m7").apply { mkdirs() }
         val big = File(dir, "Big video.mp4")
         // 200 MB with something in every block, so the copy is real work.
@@ -362,10 +362,19 @@ class M7ShareTest {
         Log.i(TAG, "big video: copied 200 MB in $ms ms; the main thread's longest stall was $worst ms")
         assertTrue("the main thread stalled $worst ms during the copy", worst < 2_000)
         Log.i(TAG, "PASS 200 MB video copied to $path off the main thread ($ms ms, longest main-thread stall $worst ms), linked from $note")
-        waitSheetGone(byItself = true)
-        Log.i(TAG, "PASS the saved sheet closed by itself")
+        waitSheetGone()
         big.delete()
         DocumentsContract.deleteDocument(ctx.contentResolver, doc(path))
+    }
+
+    @Test
+    fun test6_sheetClosesByItself() {
+        ShareActivity.closeAfterMs = ShareActivity.CLOSE_AFTER_MS
+        shareText("Closes by itself https://example.com/closes", "Closes by itself")
+        waitSaved("a link, with the 6 s countdown on")
+        val shown = SystemClock.elapsedRealtime()
+        waitSheetGone(byItself = true)
+        Log.i(TAG, "PASS the saved sheet closed by itself (${SystemClock.elapsedRealtime() - shown} ms after the test saw it)")
     }
 
     companion object {
