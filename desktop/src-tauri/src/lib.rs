@@ -5,10 +5,10 @@ mod browsers;
 mod capture;
 mod folder;
 mod preview;
+mod private;
 mod share;
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 mod store;
-mod sync;
 mod update;
 mod vault;
 mod watch;
@@ -16,6 +16,7 @@ mod watch;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tauri::{Emitter, Manager, State, Url, Webview, Wry};
+use shadow_core::sync;
 use tauri_plugin_opener::OpenerExt;
 use vault::{Entry, Hit, Result, Saved, Trashed, Vault};
 
@@ -54,9 +55,18 @@ fn note_modified(v: F, path: String) -> Result<u64> {
     v.note_modified(&path)
 }
 
+/// The phone has no file watcher (plan W1): the page's changes ask for a sync
+/// themselves. On the computer the watcher does it, for agents' changes too.
+fn touched<T>(s: &Sync, r: Result<T>) -> Result<T> {
+    if cfg!(target_os = "android") && r.is_ok() {
+        s.poke();
+    }
+    r
+}
+
 #[tauri::command(async)]
-fn write_note(v: F, path: String, content: String, expected: Option<String>) -> Result<Saved> {
-    v.write_note(&path, &content, expected.as_deref())
+fn write_note(v: F, s: Sync, path: String, content: String, expected: Option<String>) -> Result<Saved> {
+    touched(&s, v.write_note(&path, &content, expected.as_deref()))
 }
 
 #[tauri::command(async)]
@@ -65,23 +75,36 @@ fn trash_copy(v: F, path: String, content: String) -> Result<()> {
 }
 
 #[tauri::command(async)]
-fn create_note(v: F, folder: String, title: String) -> Result<String> {
-    v.create_note(&folder, &title)
+fn create_note(v: F, s: Sync, folder: String, title: String) -> Result<String> {
+    touched(&s, v.create_note(&folder, &title))
 }
 
 #[tauri::command(async)]
-fn create_folder(v: F, parent: String, name: String) -> Result<String> {
-    v.create_folder(&parent, &name)
+fn create_folder(v: F, s: Sync, parent: String, name: String) -> Result<String> {
+    touched(&s, v.create_folder(&parent, &name))
+}
+
+/// Tells sync about a rename or move the app made, so the other devices rename
+/// their copy too instead of deleting it and getting a new note (plan C4).
+fn moved(s: &Sync, from: &str, r: Result<String>) -> Result<String> {
+    if let Ok(to) = &r {
+        if to != from {
+            // Notes end in .md; everything else the page renames is a folder.
+            let is_dir = !to.to_ascii_lowercase().ends_with(".md");
+            s.renamed(from, to, is_dir);
+        }
+    }
+    r
 }
 
 #[tauri::command(async)]
-fn rename_entry(v: F, path: String, name: String) -> Result<String> {
-    v.rename(&path, &name)
+fn rename_entry(v: F, s: Sync, path: String, name: String) -> Result<String> {
+    moved(&s, &path, v.rename(&path, &name))
 }
 
 #[tauri::command(async)]
-fn move_entry(v: F, path: String, folder: String) -> Result<String> {
-    v.move_to(&path, &folder)
+fn move_entry(v: F, s: Sync, path: String, folder: String) -> Result<String> {
+    moved(&s, &path, v.move_to(&path, &folder))
 }
 
 #[tauri::command(async)]
@@ -95,8 +118,8 @@ fn list_trash(v: F) -> Result<Vec<Trashed>> {
 }
 
 #[tauri::command(async)]
-fn restore_entry(v: F, id: String) -> Result<String> {
-    v.restore(&id)
+fn restore_entry(v: F, s: Sync, id: String) -> Result<String> {
+    touched(&s, v.restore(&id))
 }
 
 #[tauri::command(async)]
@@ -110,8 +133,8 @@ fn empty_trash(v: F) -> Result<()> {
 }
 
 #[tauri::command(async)]
-fn delete_entry(v: F, path: String) -> Result<()> {
-    v.delete(&path)
+fn delete_entry(v: F, s: Sync, path: String) -> Result<()> {
+    touched(&s, v.delete(&path))
 }
 
 #[tauri::command(async)]
@@ -377,14 +400,23 @@ fn sync_pair_stop(s: Sync) {
 }
 
 /// Pairs with the device showing `code`. `scanned` is the text of its QR code,
-/// which also says where to find it. Returns the other device's name.
+/// which also says where to find it and which device it is. `addr` is an address
+/// typed in with the code, for when the devices can't find each other. Returns the
+/// other device's name.
 #[tauri::command(async)]
-fn sync_pair_join(s: Sync, code: Option<String>, scanned: Option<String>) -> Result<String> {
+fn sync_pair_join(s: Sync, code: Option<String>, scanned: Option<String>, addr: Option<String>) -> Result<String> {
     if let Some(text) = scanned {
-        let (code, addrs) = sync::parse_pairing(&text).ok_or("that QR code isn't a shadow notes pairing code")?;
-        return s.pair_join(&code, &addrs);
+        let t = sync::parse_pairing(&text).ok_or("that QR code isn't a shadow notes pairing code")?;
+        return s.pair_join(&t.code, &t.addrs, t.fingerprint.as_deref());
     }
-    s.pair_join(code.as_deref().unwrap_or(""), &[])
+    let addrs: Vec<String> = addr.iter().map(|a| a.trim()).filter(|a| !a.is_empty()).map(str::to_string).collect();
+    s.pair_join(code.as_deref().unwrap_or(""), &addrs, None)
+}
+
+/// The page's UTC offset, for the time in a conflict copy's name.
+#[tauri::command]
+fn sync_set_offset(s: Sync, minutes: i32) {
+    s.set_offset(minutes)
 }
 
 #[tauri::command]
@@ -508,6 +540,7 @@ fn open_picked(
     handle: tauri::AppHandle,
     data: PathBuf,
     tree: String,
+    engine: Arc<sync::Engine>,
 ) -> impl FnOnce() -> std::result::Result<Arc<dyn folder::Folder>, String> + Send + 'static {
     use std::hash::{Hash, Hasher};
     let label = tree.rsplit("%3A").next().map(|p| p.replace("%2F", "/")).unwrap_or_default();
@@ -536,6 +569,8 @@ fn open_picked(
             )
         })?;
         eprintln!("shadow notes: notes folder {label} open after {} ms (on its own thread)", t.elapsed().as_millis());
+        // Sync works on the same folder, under the same lock as the app's saves.
+        engine.set_folder(Some(sync::Folder::new(Arc::new(storage), opened.lock_handle()).keyed(tree.clone())));
         Ok(Arc::new(opened) as Arc<dyn folder::Folder>)
     }
 }
@@ -544,14 +579,16 @@ fn open_picked(
 /// grant and has set SHADOW_TREE; the app now uses that folder. Returns its name.
 #[cfg(target_os = "android")]
 #[tauri::command(async)]
-fn reopen_folder(app: tauri::AppHandle, later: State<Arc<folder::Later>>) -> Result<String> {
+fn reopen_folder(app: tauri::AppHandle, later: State<Arc<folder::Later>>, s: Sync) -> Result<String> {
     use folder::Folder as _;
     let tree = std::env::var("SHADOW_TREE").unwrap_or_default();
     if tree.is_empty() {
         return Err("no notes folder was picked".into());
     }
     let data = std::env::var_os("SHADOW_DATA").map(PathBuf::from).ok_or("no data folder")?;
-    later.reopen(open_picked(app, data, tree));
+    // Nothing syncs into the old folder while the new one opens.
+    s.set_folder(None);
+    later.reopen(open_picked(app, data, tree, s.inner().clone()));
     // Waits until the new folder is open.
     later.home().map(|_| later.info())
 }
@@ -588,6 +625,27 @@ pub fn run() {
             let vault = Arc::new(settle("open the notes folder", || Vault::open(root.clone()))?);
             // Wi-Fi sync. What it remembers lives in the app's own data folder.
             let data = std::env::var_os("SHADOW_DATA").map(PathBuf::from).or_else(|| app.path().app_data_dir().ok()).ok_or("no data folder")?;
+            let handle = app.handle().clone();
+            let engine = sync::Engine::new(
+                Box::new(private::DirPrivate::open(data.join("sync"))?),
+                sync::Options::default(),
+                Box::new(move |e| match e {
+                    sync::Event::Changed => {
+                        let _ = handle.emit("sync-changed", ());
+                    }
+                    sync::Event::Paired(name) => {
+                        let _ = handle.emit("sync-paired", name);
+                    }
+                    sync::Event::Conflicts(n) => {
+                        let _ = handle.emit("sync-conflicts", n);
+                    }
+                }),
+            )
+            .map_err(|e| format!("could not start sync: {e}"))?;
+            #[cfg(target_os = "android")]
+            if NETWORK.load(std::sync::atomic::Ordering::SeqCst) == 2 {
+                engine.set_network(false);
+            }
             // The notes as the page sees them. On Android: the folder the person
             // picked, through SafStorage (it has no file path the app may use).
             #[cfg(target_os = "android")]
@@ -598,28 +656,25 @@ pub fn run() {
                 }
                 // Opened on a thread of its own, so the window (and the page's saved
                 // first screen) need not wait; the page's calls wait for it instead.
-                let later = folder::Later::open(open_picked(app.handle().clone(), data.clone(), tree));
+                let later = folder::Later::open(open_picked(app.handle().clone(), data.clone(), tree, engine.clone()));
                 app.manage(later.clone());
                 later
             };
             #[cfg(not(target_os = "android"))]
-            let notes: Arc<dyn folder::Folder> = vault.clone();
+            let notes: Arc<dyn folder::Folder> = {
+                // Sync saves the way the phone does (plan C1, through .shadow-tmp/);
+                // finish or undo any save a crash interrupted before it starts.
+                let fs = shadow_core::storage::fs::FsStorage::new(vault.root()).map_err(|e| e.to_string())?;
+                if let Ok(done) = shadow_core::write::recover(&fs) {
+                    if !done.is_empty() {
+                        eprintln!("shadow notes: finished {} interrupted save(s): {done:?}", done.len());
+                    }
+                }
+                engine.set_folder(Some(sync::Folder::new(Arc::new(fs), vault.lock_handle()).keyed(vault.root().to_string_lossy())));
+                vault.clone()
+            };
             step("notes folder open");
             app.manage(notes);
-            let handle = app.handle().clone();
-            let engine = sync::Engine::new(
-                vault.clone(),
-                data.join("sync"),
-                Box::new(move |e| match e {
-                    sync::Event::Changed => {
-                        let _ = handle.emit("sync-changed", ());
-                    }
-                    sync::Event::Paired(name) => {
-                        let _ = handle.emit("sync-paired", name);
-                    }
-                }),
-            )
-            .map_err(|e| format!("could not start sync: {e}"))?;
             // Agents edit the folder directly; tell the page whenever something
             // changes, and let the other devices know.
             let handle = app.handle().clone();
@@ -707,6 +762,7 @@ pub fn run() {
             sync_forget,
             sync_set_name,
             sync_set_background,
+            sync_set_offset,
             hide_to_tray,
             save_share
         ])
@@ -748,13 +804,44 @@ fn on_run_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
 pub use shadow_android;
 
 /// Android's background sync (see SyncWorker.kt): one sync with every paired
-/// device it can reach. Returns how many it reached, or -1 if sync couldn't run.
+/// device it can reach, in the picked folder through SafStorage (plan C3: the
+/// worker checked the grant first). Returns how many it reached, or -1 if sync
+/// couldn't run.
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_app_shadow_notepad_SyncNative_syncOnce(_env: *mut std::ffi::c_void, _this: *mut std::ffi::c_void) -> i32 {
-    let (Some(root), Some(data)) = (std::env::var_os("SHADOW_DIR"), std::env::var_os("SHADOW_DATA")) else { return -1 };
-    match std::panic::catch_unwind(|| sync::sync_once(PathBuf::from(root), PathBuf::from(data).join("sync"))) {
+    let (Ok(tree), Some(data)) = (std::env::var("SHADOW_TREE"), std::env::var_os("SHADOW_DATA")) else { return -1 };
+    if tree.is_empty() {
+        return -1;
+    }
+    let run = || -> Result<usize> {
+        let storage = shadow_android::saf::SafStorage::new(&tree, "").map_err(|e| e.to_string())?;
+        let folder = sync::Folder::new(Arc::new(storage), Arc::default()).keyed(tree.clone());
+        sync::sync_once(folder, Box::new(private::DirPrivate::open(PathBuf::from(data).join("sync"))?))
+    };
+    match std::panic::catch_unwind(run) {
         Ok(Ok(n)) => n as i32,
-        _ => -1,
+        Ok(Err(e)) => {
+            eprintln!("shadow notes: background sync: {e}");
+            -1
+        }
+        Err(_) => -1,
+    }
+}
+
+/// Wi-Fi on the phone: 0 not told yet, 1 on, 2 off. MainActivity tells it as
+/// Android reports Wi-Fi coming and going, before or after the engine starts.
+#[cfg(target_os = "android")]
+static NETWORK: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// SyncNative.network(on): the phone joined or left Wi-Fi (or a cable). Without
+/// it sync doesn't try, and the status dot shows why.
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_app_shadow_notepad_SyncNative_network(_env: *mut std::ffi::c_void, _this: *mut std::ffi::c_void, on: u8) {
+    let on = on != 0;
+    NETWORK.store(if on { 1 } else { 2 }, std::sync::atomic::Ordering::SeqCst);
+    if let Some(e) = sync::Engine::running() {
+        e.set_network(on);
     }
 }

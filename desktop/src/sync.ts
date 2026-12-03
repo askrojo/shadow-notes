@@ -15,6 +15,8 @@ export type PeerStatus = {
   /** When the last sync with it finished, ms since 1970. */
   lastSync: number | null;
   error: string | null;
+  /** The last try couldn't reach it, at any address or on the network. */
+  unreachable: boolean;
 };
 
 export type Pairing = {
@@ -22,6 +24,8 @@ export type Pairing = {
   code: string;
   /** The QR code, as an image URL. */
   qr: string;
+  /** This device's addresses, to type in when the other can't find it. */
+  addrs: string[];
   /** Seconds left. */
   expiresIn: number;
 };
@@ -33,6 +37,8 @@ export type SyncStatus = {
   /** Desktop: stays in the tray when the window closes, so sync goes on. */
   background: boolean;
   listening: boolean;
+  /** On Wi-Fi (or a cable): the phone tells. Without it sync doesn't try. */
+  network: boolean;
   pairing: Pairing | null;
   peers: PeerStatus[];
 };
@@ -41,8 +47,8 @@ export interface Sync {
   status(): Promise<SyncStatus>;
   pairStart(): Promise<Pairing>;
   pairStop(): Promise<void>;
-  /** Pairs with the device showing `code`, or whose QR code says `scanned`. Returns its name. */
-  pairJoin(arg: { code?: string; scanned?: string }): Promise<string>;
+  /** Pairs with the device showing `code` (at `addr`, if typed in), or whose QR code says `scanned`. Returns its name. */
+  pairJoin(arg: { code?: string; scanned?: string; addr?: string }): Promise<string>;
   now(): Promise<void>;
   forget(id: string): Promise<void>;
   setName(name: string): Promise<void>;
@@ -51,6 +57,10 @@ export interface Sync {
   onChange(listener: () => void): () => void;
   /** Calls `listener` with a device's name when it pairs with this one. */
   onPaired(listener: (name: string) => void): () => void;
+  /** Calls `listener` when a sync kept both versions of `n` notes (conflict copies). */
+  onConflicts(listener: (n: number) => void): () => void;
+  /** The page's time zone, for the time in a conflict copy's name. */
+  setOffset(minutes: number): Promise<void>;
   /** Closing the window: true if the app went to the tray instead. */
   hideToTray(): Promise<boolean>;
 }
@@ -69,13 +79,15 @@ const tauriSync: Sync = {
   status: () => invoke('sync_status'),
   pairStart: () => invoke('sync_pair_start'),
   pairStop: () => invoke('sync_pair_stop'),
-  pairJoin: ({ code, scanned }) => invoke('sync_pair_join', { code: code ?? null, scanned: scanned ?? null }),
+  pairJoin: ({ code, scanned, addr }) => invoke('sync_pair_join', { code: code ?? null, scanned: scanned ?? null, addr: addr ?? null }),
   now: () => invoke('sync_now'),
   forget: (id) => invoke('sync_forget', { id }),
   setName: (name) => invoke('sync_set_name', { name }),
   setBackground: (on) => invoke('sync_set_background', { on }),
   onChange: (f) => listenTo('sync-changed', () => f()),
   onPaired: (f) => listenTo<string>('sync-paired', f),
+  onConflicts: (f) => listenTo<number>('sync-conflicts', f),
+  setOffset: (minutes) => invoke('sync_set_offset', { minutes }),
   hideToTray: () => invoke('hide_to_tray'),
 };
 
@@ -89,8 +101,9 @@ function previewSync(): Sync {
     name: 'This computer',
     background: true,
     listening: true,
+    network: true,
     pairing: null,
-    peers: [{ id: 'p1', name: 'Pixel 8', online: true, syncing: false, lastSync: Date.now() - 120_000, error: null }],
+    peers: [{ id: 'p1', name: 'Pixel 8', online: true, syncing: false, lastSync: Date.now() - 120_000, error: null, unreachable: false }],
   };
   const qr =
     'data:image/svg+xml;base64,' +
@@ -100,7 +113,7 @@ function previewSync(): Sync {
   return {
     status: async () => structuredClone(s),
     pairStart: async () => {
-      s.pairing = { code: 'K7Q4-M2XP', qr, expiresIn: 600 };
+      s.pairing = { code: 'K7Q4-M2XP', qr, addrs: ['192.168.1.5:47821'], expiresIn: 600 };
       tell();
       return s.pairing;
     },
@@ -111,7 +124,7 @@ function previewSync(): Sync {
     pairJoin: async ({ code, scanned }) => {
       await new Promise((r) => setTimeout(r, 900));
       if (!scanned && (code ?? '').replace(/[^a-z0-9]/gi, '').length !== 8) throw new Error('the code has 8 letters and numbers, like K7Q4-M2XP');
-      s.peers.push({ id: `p${s.peers.length + 1}`, name: 'Rohit’s PC', online: true, syncing: false, lastSync: Date.now(), error: null });
+      s.peers.push({ id: `p${s.peers.length + 1}`, name: 'Rohit’s PC', online: true, syncing: false, lastSync: Date.now(), error: null, unreachable: false });
       tell();
       return 'Rohit’s PC';
     },
@@ -142,21 +155,53 @@ function previewSync(): Sync {
       paired.add(f);
       return () => void paired.delete(f);
     },
+    onConflicts: () => () => undefined,
+    setOffset: async () => undefined,
     hideToTray: async () => false,
   };
 }
 
 export const sync: Sync = isPreview ? previewSync() : tauriSync;
 
-/** "Synced 2 min ago" for the status bar, or what is going on. */
-export function syncSummary(s: SyncStatus | null): { text: string; tone: 'ok' | 'busy' | 'off' | 'warn' } | null {
+/** The port devices listen on, as in shadow-core's sync engine. */
+export const PORT = 47821;
+
+/** A sync longer ago than this shows as stale. */
+export const STALE_MS = 30 * 60_000;
+
+export type SyncTone = 'ok' | 'busy' | 'stale' | 'error';
+
+/**
+ * The status dot (plan M8, mockup 8): synced (green), syncing, stale (amber: no
+ * sync for a while, or the other device is away) and error (red: no Wi-Fi, or a
+ * sync went wrong). Null when nothing is paired.
+ */
+export function syncSummary(s: SyncStatus | null, now = Date.now()): { text: string; tone: SyncTone } | null {
   if (!s || !s.peers.length) return null;
+  if (!s.network) return { text: 'Not on Wi-Fi', tone: 'error' };
   if (s.peers.some((p) => p.syncing)) return { text: 'Syncing…', tone: 'busy' };
-  if (s.peers.some((p) => p.error)) return { text: 'Sync needs a look', tone: 'warn' };
+  if (s.peers.some((p) => p.error)) return { text: 'Sync needs a look', tone: 'error' };
   const last = Math.max(0, ...s.peers.map((p) => p.lastSync ?? 0));
-  const online = s.peers.some((p) => p.online);
-  if (!last) return { text: online ? 'Not synced yet' : 'Waiting for your devices', tone: 'off' };
-  return { text: `Synced ${ago(last)}`, tone: online ? 'ok' : 'off' };
+  if (!last) return { text: s.peers.some((p) => p.online) ? 'Not synced yet' : 'Waiting for your devices', tone: 'stale' };
+  if (now - last > STALE_MS || s.peers.every((p) => p.unreachable)) return { text: `Synced ${ago(last)}`, tone: 'stale' };
+  return { text: `Synced ${ago(last)}`, tone: 'ok' };
+}
+
+/** "Can't reach Rohit's PC. Check you're on the same Wi-Fi." (plan W8), or null. */
+export function reachHint(p: PeerStatus): string | null {
+  return p.unreachable ? `Can't reach ${p.name}. Check you're on the same Wi-Fi.` : null;
+}
+
+/** Plan W3's one-time message after a sync kept both versions of some notes. */
+export function conflictMessage(n: number): string {
+  return n === 1 ? '1 note had edits on both devices. Copy saved.' : `${n} notes had edits on both devices. Copies saved.`;
+}
+
+/** The camera was refused: pairing falls back to typing the code (plan M8). */
+export class CameraDenied extends Error {
+  constructor() {
+    super('No camera, so type the code instead. It is under the QR code on your computer.');
+  }
 }
 
 /** Scans a pairing QR code with the camera (phone only). Null if cancelled. */
@@ -164,7 +209,7 @@ export async function scanQr(): Promise<string | null> {
   const { scan, Format, checkPermissions, requestPermissions } = await import('@tauri-apps/plugin-barcode-scanner');
   let perm = await checkPermissions();
   if (perm !== 'granted') perm = await requestPermissions();
-  if (perm !== 'granted') throw new Error('shadow notes needs the camera to scan the code. You can type the code instead.');
+  if (perm !== 'granted') throw new CameraDenied();
   try {
     const r = await scan({ formats: [Format.QRCode], windowed: false });
     return r.content || null;

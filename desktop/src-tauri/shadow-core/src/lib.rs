@@ -15,6 +15,7 @@ pub mod search;
 pub mod share;
 pub mod starter;
 pub mod storage;
+pub mod sync;
 pub mod time;
 pub mod trash;
 pub mod write;

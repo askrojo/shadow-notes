@@ -20,6 +20,7 @@ class MainActivity : TauriActivity() {
     private var web: WebView? = null
     private val shell = WebShell(this)
     private val multicast by lazy { Multicast(this, "shadow-sync") }
+    private val wifi by lazy { WifiWatch(this) }
 
     /** Notes the share sheet asked to open, waiting for the page to ask (see android.ts). */
     private val shares = ConcurrentLinkedQueue<JSONObject>()
@@ -119,9 +120,11 @@ class MainActivity : TauriActivity() {
     override fun onStart() {
         super.onStart()
         multicast.hold()
+        if (!isFinishing) wifi.start()
     }
 
     override fun onStop() {
+        wifi.stop()
         multicast.release()
         super.onStop()
     }

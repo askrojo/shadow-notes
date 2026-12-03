@@ -696,6 +696,105 @@ m7() {
   done
 }
 
+m8() {
+  # 1. Host: shadow-core sync, through the Storage trait. The plan's four cases are
+  # the m8_ tests; the rest (plan, merge, files, state, pairing) run with them.
+  if run cargo-test-sync bash -c "cd '$desk/src-tauri' && cargo test -p shadow-core sync::"; then
+    pass "cargo test -p shadow-core sync:: ($(grep -cE '^test sync::.* ok$' "$out/cargo-test-sync.log") tests)"
+  else
+    fail "cargo test -p shadow-core sync::" "see cargo-test-sync.log"
+  fi
+  for t in "m8_a_rename_produces_no_conflict:a rename produces no conflict" \
+           "m8_a_delete_propagates_and_does_not_resurrect:a delete propagates and doesn't resurrect" \
+           "m8_a_concurrent_edit_produces_exactly_one_conflict_copy:a concurrent edit produces exactly one conflict copy" \
+           "m8_trash_is_ignored:.trash/ is ignored"; do
+    if grep -qE "^test sync::tests::${t%%:*} \.\.\. ok$" "$out/cargo-test-sync.log"; then pass "  sync:: covers: ${t#*:}"
+    else fail "  sync:: covers: ${t#*:}" "${t%%:*} did not pass"; fi
+  done
+  (cd "$desk/src-tauri" && grep -rn "std::fs" shadow-core/src --include=*.rs | grep -v storage/fs.rs) > "$out/invariant-1.log"
+  if [ -s "$out/invariant-1.log" ]; then fail "invariant 1: std::fs only in storage/fs.rs" "see invariant-1.log"
+  else pass "invariant 1: grep std::fs outside storage/fs.rs returns nothing"; fi
+
+  echo "Device: $label"
+  if [ -z "${ANDROID_HOME:-}" ] || [ -z "${NDK_HOME:-}" ] || ! device; then
+    skip "M8 device checks" "needs the Android SDK, NDK and a device on adb"
+    return
+  fi
+  debug_build || return
+
+  # 2. The host peer, as the plan states it, with a few notes of its own.
+  local peer_dir=/tmp/peer
+  rm -rf "$peer_dir" "$peer_dir.state" && mkdir -p "$peer_dir/Work"
+  printf 'Written on the computer\n' > "$peer_dir/From the PC.md"
+  printf '## Q1\n\n1. Android app\n2. Sync\n' > "$peer_dir/Work/Plan from the PC.md"
+  (cd "$desk/src-tauri" && cargo build -q -p shadow-core --bin peer) > "$out/peer-build.log" 2>&1
+  echo "== cargo run -p shadow-core --bin peer -- --dir $peer_dir"
+  (cd "$desk/src-tauri" && exec cargo run -q -p shadow-core --bin peer -- --dir "$peer_dir" --name "Test PC") > "$out/peer.log" 2> "$out/peer-err.log" &
+  local peer_pid=$!
+  local code="" port=""
+  for _ in $(seq 1 120); do
+    code=$(sed -n 's/^PAIR CODE //p' "$out/peer.log" | tail -n 1)
+    port=$(sed -n 's/^PORT //p' "$out/peer.log" | tail -n 1)
+    [ -n "$code" ] && [ -n "$port" ] && break
+    sleep 0.5
+  done
+  cat "$out/peer.log"
+  if [ -z "$code" ]; then
+    fail "host peer starts and shows a pairing code" "see peer.log and peer-err.log"; kill "$peer_pid" 2>/dev/null; return
+  fi
+  pass "host peer (cargo run -p shadow-core --bin peer -- --dir $peer_dir) shows pairing code $code on port $port"
+
+  # The phone's notes folder.
+  adb shell "rm -rf /sdcard/Documents/Shadow && mkdir -p /sdcard/Documents/Shadow/Inbox && printf -- '- [ ] Milk\n- [ ] Eggs\n' > /sdcard/Documents/Shadow/Groceries.md && printf 'Written on the phone\n' > '/sdcard/Documents/Shadow/From the phone.md'"
+
+  # 3. The instrumented test (it leaves the app installed, for the job check below).
+  GRADLE_EXTRA="-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true -Pandroid.testInstrumentationRunnerArguments.code=$code -Pandroid.testInstrumentationRunnerArguments.addr=10.0.2.2:$port" connected_test M8SyncTest shadow-m8
+  check() { if grep -q "PASS $1" "$out/device-test.log"; then pass "  $2"; else fail "  $2" "see device-test.log and test-results/"; fi; }
+  check "picked" "instrumented: fresh install, pick Documents/Shadow; the dot shows not paired"
+  check "camera denied" "instrumented: camera refused, so the code is typed instead (manual-code fallback)"
+  check "paired over the IP fallback" "instrumented: code + address 10.0.2.2:$port typed in: paired with the host peer"
+  check "synced" "instrumented: the peer's notes arrive in the picked folder"
+  check "dot synced" "instrumented: the dot shows synced"
+  check "wifi off" "svc wifi disable: the dot shows error, nothing crashes"
+  check "wifi back" "instrumented: Wi-Fi back, the error goes"
+
+  # 4. The end-to-end sync, from the peer's side: paired, synced, the phone's notes there.
+  sleep 2
+  cat "$out/peer.log" | tail -n 8
+  ls -R "$peer_dir" > "$out/peer-folder.log" 2>&1
+  cat "$out/peer-folder.log"
+  if grep -q "^PAIRED " "$out/peer.log" && grep -q "^SYNCED " "$out/peer.log" && [ -f "$peer_dir/From the phone.md" ] && [ -f "$peer_dir/Groceries.md" ] \
+     && grep -q "Written on the phone" "$peer_dir/From the phone.md"; then
+    pass "end to end with the host peer over the IP fallback: paired, and the phone's notes are in $peer_dir (peer.log: $(grep -c '^SYNCED ' "$out/peer.log") syncs)"
+  else
+    fail "end to end with the host peer" "peer.log / peer-folder.log"
+  fi
+  kill "$peer_pid" 2>/dev/null; pkill -f "target/debug/peer" 2>/dev/null
+
+  # 5. Plan: dumpsys jobscheduler | grep $PKG shows the job.
+  adb shell dumpsys jobscheduler > "$out/dumpsys-jobscheduler.log" 2>&1
+  local jobs; jobs=$(grep "$pkg" "$out/dumpsys-jobscheduler.log")
+  echo "$jobs" | head -n 6 | sed 's/^ */  job: /'
+  if echo "$jobs" | grep -q "SystemJobService"; then pass "dumpsys jobscheduler | grep \$PKG shows the job ($(echo "$jobs" | grep -c .) lines)"
+  elif grep -q "PASS job" "$out/device-test.log"; then pass "dumpsys jobscheduler | grep \$PKG shows the job (run by the instrumented test while the app was open)"
+  else fail "dumpsys jobscheduler | grep \$PKG shows the job" "see dumpsys-jobscheduler.log"; fi
+
+  # The app's own crashes (other apps', the camera's say, aren't this app's).
+  local crashes; crashes=$(grep -cE "Process: $pkg|Fatal signal.*\($pkg\)" "$out/logcat.txt")
+  if [ "$crashes" = 0 ]; then pass "no crash of the app in the whole run (logcat: no FATAL EXCEPTION or Fatal signal for $pkg)"
+  else fail "no crash in the whole run" "$crashes in logcat.txt"; fi
+
+  adb shell svc wifi enable > /dev/null 2>&1
+  adb uninstall "$pkg" > /dev/null 2>&1
+  adb uninstall "$pkg.test" > /dev/null 2>&1
+  adb pull /data/local/tmp/shadow-m8/. "$out/" > /dev/null 2>&1
+  for shot in 1-home-not-paired 2-sync-devices 4-camera-denied 5-code-typed 6-paired 7-home-synced 8-sync-devices-synced 9-home-no-wifi 10-sync-devices-no-wifi 11-home-wifi-back; do
+    f="$out/$label-$shot.png"
+    if [ -s "$f" ] && [ "$(stat -c %s "$f")" -gt 10000 ]; then pass "screenshot: $label $shot"
+    else fail "screenshot: $label $shot" "not captured"; fi
+  done
+}
+
 finish() {
   echo >> "$results"
   echo "$M: $passed passed, $failed failed, $skipped skipped" | tee -a "$results"
@@ -713,6 +812,7 @@ for M in "$@"; do
     M5) begin M5; m5 ;;
     M6) begin M6; m6 ;;
     M7) begin M7; m7 ;;
+    M8) begin M8; m8 ;;
     *) echo "No checks written for $M yet."; exit 2 ;;
   esac
   finish || status=1

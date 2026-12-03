@@ -59,7 +59,7 @@ struct Inner {
     label: String,
     /// Held while the app saves a note, so the check for an outside change and the
     /// save happen as one step.
-    write_lock: Mutex<()>,
+    write_lock: Arc<Mutex<()>>,
     index: Mutex<Index>,
     /// Where the index is kept between launches (app-private storage).
     index_file: Option<PathBuf>,
@@ -78,6 +78,11 @@ struct Inner {
 }
 
 impl StoreFolder {
+    /// The lock the app's saves take, for sync (shadow-core `sync::Folder`).
+    pub fn lock_handle(&self) -> Arc<Mutex<()>> {
+        self.inner.write_lock.clone()
+    }
+
     /// Opens the folder: finishes or undoes interrupted saves and empties old trash
     /// first (plan C1: recovery runs before any listing), then loads the Home index.
     pub fn open(s: Arc<dyn Storage>, label: String, index_file: Option<PathBuf>, notify: Notify) -> Result<StoreFolder> {
@@ -103,7 +108,7 @@ impl StoreFolder {
             inner: Arc::new(Inner {
                 s,
                 label,
-                write_lock: Mutex::new(()),
+                write_lock: Arc::default(),
                 index: Mutex::new(index),
                 // Next to the Home index, named like it (home-index-<folder>.json).
                 search_file: index_file.as_ref().map(|f| {

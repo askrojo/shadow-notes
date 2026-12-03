@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Check, Laptop, Pencil, QrCode, RefreshCw, Smartphone, Wifi, X } from 'lucide-react';
-import { sync, scanQr, type SyncStatus, type PeerStatus } from './sync';
+import { sync, scanQr, reachHint, CameraDenied, PORT, type SyncStatus, type PeerStatus } from './sync';
 import { isMobile } from './platform';
 import { ago } from './time';
 
@@ -14,6 +14,8 @@ function DeviceIcon({ name }: { name: string }) {
 function peerLine(p: PeerStatus): string {
   if (p.syncing) return 'Syncing…';
   if (p.error) return p.error;
+  const hint = reachHint(p);
+  if (hint) return hint;
   const when = p.lastSync ? `Synced ${ago(p.lastSync)}` : 'Not synced yet';
   return p.online ? `${when} · on this Wi-Fi` : `${when} · not on this Wi-Fi now`;
 }
@@ -31,6 +33,8 @@ export function SyncPanel({ onClose }: { onClose: () => void }) {
   const [armed, setArmed] = useState<string | null>(null);
   const [naming, setNaming] = useState<string | null>(null);
   const [code, setCode] = useState('');
+  const [addr, setAddr] = useState('');
+  const [askAddr, setAskAddr] = useState(false);
 
   const load = useCallback(() => void sync.status().then(setS, (e) => setProblem(String(e))), []);
   useEffect(() => {
@@ -86,22 +90,31 @@ export function SyncPanel({ onClose }: { onClose: () => void }) {
       load();
     });
 
-  const join = (arg: { code?: string; scanned?: string }) =>
+  const join = (arg: { code?: string; scanned?: string; addr?: string }) =>
     run(async () => {
       const name = await sync.pairJoin(arg);
       setJoined(name);
       setCode('');
+      setAddr('');
       setView('devices');
     });
 
-  const scan = () =>
-    run(async () => {
-      const text = await scanQr();
-      if (text) {
-        setBusy(false);
-        await join({ scanned: text });
-      }
-    });
+  const scan = async () => {
+    setProblem(null);
+    setBusy(true);
+    let text: string | null = null;
+    try {
+      text = await scanQr();
+    } catch (e) {
+      // No camera (refused, or none): type the code instead (plan M8).
+      setBusy(false);
+      if (e instanceof CameraDenied) setView('enter-code');
+      setProblem(String(e).replace(/^Error: /, ''));
+      return;
+    }
+    setBusy(false);
+    if (text) await join({ scanned: text });
+  };
 
   const back = () => {
     if (view === 'show-code') void sync.pairStop();
@@ -128,6 +141,12 @@ export function SyncPanel({ onClose }: { onClose: () => void }) {
             <p className="ext-lead">
               Your notes copy straight between your own devices whenever they are on the same Wi-Fi. <b>No cloud, no account.</b>
             </p>
+
+            {s && !s.network && peers.length > 0 && (
+              <div className="update-state sync-offline" role="status">
+                <span>Not on Wi-Fi. Sync starts again when this {isMobile ? 'phone' : 'device'} is back on Wi-Fi.</span>
+              </div>
+            )}
 
             {joined && (
               <div className="update-state ok sync-joined">
@@ -170,7 +189,7 @@ export function SyncPanel({ onClose }: { onClose: () => void }) {
                     Scan the code on your computer
                   </button>
                   <div className="ext-row">
-                    <button className="ext-btn" onClick={() => setView('enter-code')} disabled={busy}>
+                    <button className="ext-btn" data-test="type-code" onClick={() => setView('enter-code')} disabled={busy}>
                       Type a code instead
                     </button>
                     <button className="ext-btn" onClick={() => void showCode()} disabled={busy}>
@@ -276,6 +295,11 @@ export function SyncPanel({ onClose }: { onClose: () => void }) {
                 <span className="sync-setting-label">{isMobile ? 'Code' : 'Or type this code'}</span>
                 <b className="sync-code-value">{pairing.code}</b>
                 <span className="sync-setting-hint">Works for {mm}. Both devices need to be on the same Wi-Fi.</span>
+                {pairing.addrs.length > 0 && (
+                  <span className="sync-setting-hint sync-addrs">
+                    Address: <b>{pairing.addrs.map((a) => a.replace(`:${PORT}`, '')).join(' or ')}</b>
+                  </span>
+                )}
               </div>
             </div>
             <div className="update-state sync-waiting">
@@ -294,7 +318,7 @@ export function SyncPanel({ onClose }: { onClose: () => void }) {
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              void join({ code });
+              void join({ code, addr: addr.trim() || undefined });
             }}
           >
             <p className="ext-lead">
@@ -312,9 +336,26 @@ export function SyncPanel({ onClose }: { onClose: () => void }) {
               maxLength={12}
               aria-label="Pairing code"
             />
+            {askAddr ? (
+              <input
+                className="sync-addr-input"
+                value={addr}
+                onChange={(e) => setAddr(e.target.value)}
+                placeholder="192.168.1.5"
+                inputMode="decimal"
+                autoComplete="off"
+                spellCheck={false}
+                maxLength={40}
+                aria-label="Address"
+              />
+            ) : (
+              <button type="button" className="ext-btn sync-ask-addr" onClick={() => setAskAddr(true)} disabled={busy}>
+                Can&rsquo;t find it? Add its address
+              </button>
+            )}
             {problem && <p className="ext-problem">{problem}</p>}
             <div className="ext-row sync-back">
-              <button type="submit" className="welcome-btn primary" disabled={busy || code.replace(/[^a-z0-9]/gi, '').length !== 8}>
+              <button type="submit" data-test="pair" className="welcome-btn primary" disabled={busy || code.replace(/[^a-z0-9]/gi, '').length !== 8}>
                 {busy ? 'Looking for the device…' : 'Pair'}
               </button>
               <button type="button" className="ext-btn" onClick={back} disabled={busy}>

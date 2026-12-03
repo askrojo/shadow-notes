@@ -17,8 +17,9 @@ pub const PAIR_PATTERN: &str = "Noise_XXpsk3_25519_ChaChaPoly_BLAKE2s";
 /// First byte a connection starts with: a sync between paired devices, or pairing.
 pub const KIND_SYNC: u8 = b'S';
 pub const KIND_PAIR: u8 = b'P';
-/// Bumped if the protocol ever changes in a way older versions can't follow.
-pub const VERSION: u8 = 1;
+/// Bumped when the protocol changes in a way older versions can't follow (2: renames,
+/// tombstones and conflict counts, shadow notes 1.3).
+pub const VERSION: u8 = 2;
 
 const NOISE_MAX: usize = 65535;
 /// Plain text per Noise message (the rest is the 16-byte tag).
