@@ -412,8 +412,19 @@ class M5EditorTest {
             fail("the test picture was not in the picker")
         }
         // Some photo pickers want a confirm after a tap.
-        Thread.sleep(1_500)
-        device.findObject(By.text(Pattern.compile("^(Add|Done|Select)( \\(\\d+\\))?$", Pattern.CASE_INSENSITIVE)))?.click()
+        // The photo picker in its several-at-once mode wants "Add" (or "Add (1)", "Done").
+        val confirm = Pattern.compile("^(Add|Done|Select|Allow)\\b.*", Pattern.CASE_INSENSITIVE)
+        waitUntil(8_000) {
+            if (resumed().contains("MainActivity")) return@waitUntil true
+            val button = device.findObject(By.text(confirm)) ?: device.findObject(By.desc(confirm))
+            if (button != null) {
+                Log.i(TAG, "picker: confirming with '${button.text ?: button.contentDescription}'")
+                button.click()
+                Thread.sleep(1_000)
+            }
+            false
+        }
+        if (!resumed().contains("MainActivity")) shot("7-picker-after-tap")
         assertTrue("the picker did not come back to the app (in front: ${resumed()})", waitUntil(15_000) { resumed().contains("MainActivity") })
         val rendered = waitUntil(20_000) { (uiInt("images") ?: 0) >= 1 }
         Thread.sleep(1_500)
