@@ -405,6 +405,10 @@ export default function PhoneApp() {
         title: open ? at('.ph-editor .title') : null,
         body: open ? at('.ph-editor .body .tiptap') : null,
         bar: open ? at('.ph-editor .phone-bar') : null,
+        pic: open ? at('.ph-editor .phone-bar [aria-label="Add a picture"]') : null,
+        // Pictures in the note that have loaded and drawn (plan M5: an inserted picture renders).
+        images: open ? [...(rootRef.current?.querySelectorAll<HTMLImageElement>('.ph-editor img.media-img') ?? [])].filter((i) => i.complete && i.naturalWidth > 0).length : null,
+        imageSrc: open ? rootRef.current?.querySelector<HTMLImageElement>('.ph-editor img.media-img')?.getAttribute('src') ?? null : null,
         whereShown: !!where && getComputedStyle(where).visibility !== 'hidden',
         ime: document.documentElement.classList.contains('ime'),
         short,

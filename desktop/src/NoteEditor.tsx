@@ -504,6 +504,8 @@ function LoadedEditor({
         ref={fileInput}
         type="file"
         multiple
+        // The phone's picture button opens the picker on pictures.
+        accept={phone ? 'image/*' : undefined}
         hidden
         onChange={(e) => {
           const files = Array.from(e.target.files ?? []);

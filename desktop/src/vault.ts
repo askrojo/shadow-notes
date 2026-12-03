@@ -4,6 +4,7 @@
 
 import { invoke, convertFileSrc } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { isAndroid } from './platform';
 
 export type Entry = {
   name: string;
@@ -168,7 +169,9 @@ const tauriVault: Vault = {
   saveAttachment: (name, bytes) => invoke('save_attachment', bytes, { headers: { 'x-file-name': encodeURIComponent(name) } }),
   pasteImage: (name) => invoke('paste_image', { name }),
   findAttachment: (note, target) => invoke('find_attachment', { note, target }),
-  fileUrl: (found) => convertFileSrc(found.path),
+  // On Android the picked folder has no file path: the file comes through the
+  // app's shadow:// scheme, read through the notes folder (plan C7).
+  fileUrl: (found) => (isAndroid ? shadowUrl(found.rel) : convertFileSrc(found.path)),
   openAttachment: (rel, reveal = false) => invoke('open_attachment', { rel, reveal }),
   linkPreview: (url) => invoke('link_preview', { url }),
   browserExtension: () => invoke('browser_extension'),
@@ -560,6 +563,12 @@ export const vault: Vault = tracked(preview ?? tauriVault);
 if (preview && typeof window !== 'undefined') (window as unknown as { shadowAgent: FakeAgent }).shadowAgent = preview.agent;
 
 export const isPreview = !inTauri;
+
+/** A file in the notes folder through the app's shadow:// scheme (lib.rs shadow_protocol). */
+export function shadowUrl(rel: string): string {
+  const path = rel.split('/').map(encodeURIComponent).join('/');
+  return `${isAndroid ? 'http://shadow.localhost' : 'shadow://localhost'}/asset/${path}`;
+}
 
 /** A link target as a path: without `<>`, with `%20` and the like decoded. */
 export function decodeTarget(target: string): string {

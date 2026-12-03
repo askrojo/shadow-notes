@@ -339,6 +339,78 @@ class M5EditorTest {
         Log.i(TAG, "PASS an empty new note is discarded ($made)")
     }
 
+    @Test
+    fun test6_insertedPictureRendersAndIsInAttachments() {
+        ensureHome()
+        val path = openRow("row")
+        tapCss("body")
+        Thread.sleep(800)
+        key("KEYCODE_MOVE_END")
+        key("KEYCODE_ENTER")
+        Thread.sleep(500)
+        val before = sh("find $root/Attachments -type f").lines().filter { it.isNotBlank() }
+        tapCss("pic")
+        // Android's own picker: the files app (DocumentsUI) or, on newer versions, the photo picker.
+        val photos = By.pkg(Pattern.compile(".*(photopicker|providers\\.media|mediaprovider).*"))
+        val file = By.text(Pattern.compile("shadow-test.*", Pattern.CASE_INSENSITIVE))
+        assertTrue("no picker opened", waitUntil(15_000) { device.hasObject(docsui) || device.hasObject(photos) })
+        Thread.sleep(2_000)
+        shot("7-picker")
+        var picked = false
+        val end = System.currentTimeMillis() + 30_000
+        var triedRoots = false
+        while (!picked && System.currentTimeMillis() < end) {
+            val hit = device.findObject(file)
+            if (hit != null) {
+                hit.click()
+                picked = true
+                break
+            }
+            if (device.hasObject(photos)) {
+                // The newest picture first in the grid (verify.sh just added it).
+                val cell = device.findObject(By.descContains("Photo").pkg(Pattern.compile(".*(photopicker|providers\\.media|mediaprovider).*")))
+                    ?: device.findObject(By.clazz("android.widget.ImageView").pkg(Pattern.compile(".*(photopicker|providers\\.media|mediaprovider).*")))
+                if (cell != null) {
+                    cell.click()
+                    picked = true
+                    break
+                }
+            } else if (device.hasObject(docsui) && !triedRoots) {
+                // Not in Recent: open Downloads from the side list.
+                triedRoots = true
+                device.findObject(By.desc(Pattern.compile("Show roots|Open navigation drawer", Pattern.CASE_INSENSITIVE)))?.click()
+                Thread.sleep(1_200)
+                device.findObject(By.text(Pattern.compile("Downloads?", Pattern.CASE_INSENSITIVE)))?.click()
+                Thread.sleep(2_000)
+                continue
+            }
+            Thread.sleep(500)
+        }
+        if (!picked) {
+            shot("missing-test-picture")
+            fail("the test picture was not in the picker")
+        }
+        // Some photo pickers want a confirm after a tap.
+        Thread.sleep(1_500)
+        device.findObject(By.text(Pattern.compile("^(Add|Done|Select)$", Pattern.CASE_INSENSITIVE)))?.click()
+        assertTrue("the picker did not come back to the app (in front: ${resumed()})", waitUntil(15_000) { resumed().contains("MainActivity") })
+        val rendered = waitUntil(20_000) { (uiInt("images") ?: 0) >= 1 }
+        Thread.sleep(1_500)
+        shot("8-picture")
+        val after = sh("find $root/Attachments -type f").lines().filter { it.isNotBlank() }
+        val added = after.filter { it !in before }
+        val text = read(path)
+        Log.i(TAG, "picture: shown ${uiInt("images")} (src ${ui("imageSrc")}), added in the folder: $added")
+        Log.i(TAG, "note now: ${text.replace('\n', ' ').take(300)}")
+        assertTrue("the picture did not render in the note (ui: ${WebShell.Last.ui})", rendered)
+        assertEquals("not exactly one file added under Attachments: $added", 1, added.size)
+        val rel = added[0].removePrefix("$root/")
+        assertTrue("not in Attachments/YYYY-MM/: $rel", Regex("^Attachments/\\d{4}-\\d{2}/[^/]+$").matches(rel))
+        assertTrue("the note does not link the picture in Attachments: $text", text.contains("Attachments/"))
+        assertTrue("shown from the notes folder through shadow:// (${ui("imageSrc")})", (ui("imageSrc") as? String)?.startsWith("http://shadow.localhost/asset/") == true)
+        Log.i(TAG, "PASS inserted picture renders and is in $rel")
+    }
+
     companion object {
         const val TAG = "shadow-m5"
         const val SHOTS = "/data/local/tmp/shadow-m5"

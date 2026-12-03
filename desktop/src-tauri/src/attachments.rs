@@ -89,7 +89,7 @@ pub fn mark_from_web(path: &Path, src: &str, page: &str) {
 }
 
 /// Year and month (UTC) for a time in seconds since 1970.
-fn year_month(secs: u64) -> (i64, u32) {
+pub(crate) fn year_month(secs: u64) -> (i64, u32) {
     // Howard Hinnant's days-to-civil.
     let z = (secs / 86_400) as i64 + 719_468;
     let era = z.div_euclid(146_097);
@@ -100,6 +100,43 @@ fn year_month(secs: u64) -> (i64, u32) {
     let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
     let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
     (y, m)
+}
+
+/// Where an attachment saved now goes: `Attachments/<year>-<month>` (UTC), on the
+/// computer and on the phone alike (Rohit's call in M5).
+pub fn folder_now() -> String {
+    let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let (y, m) = year_month(secs);
+    format!("{ATTACHMENTS}/{y:04}-{m:02}")
+}
+
+/// Whether a file name is a PDF by its name (the phone can't cheaply sniff it).
+pub fn named_pdf(name: &str) -> bool {
+    name.to_lowercase().ends_with(".pdf")
+}
+
+/// The media type to serve a file in the notes folder with, by its name.
+pub fn mime_of(name: &str) -> &'static str {
+    let ext = name.rsplit('.').next().unwrap_or("").to_lowercase();
+    match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        "avif" => "image/avif",
+        "heic" => "image/heic",
+        "svg" => "image/svg+xml",
+        "mp4" | "m4v" => "video/mp4",
+        "webm" => "video/webm",
+        "mov" => "video/quicktime",
+        "mp3" => "audio/mpeg",
+        "m4a" => "audio/mp4",
+        "ogg" | "oga" => "audio/ogg",
+        "wav" => "audio/wav",
+        "pdf" => "application/pdf",
+        _ => "application/octet-stream",
+    }
 }
 
 /// Copies `bytes` into `Attachments/<year>-<month>/` under a free name based on
@@ -125,9 +162,7 @@ pub fn save(v: &Vault, name: &str, bytes: &[u8]) -> Result<String> {
         return Err(format!("\"{name}\" is over {} MB, so it was not added", MAX_ATTACHMENT_BYTES / 1024 / 1024));
     }
     let name = crate::vault::clean_name(name).unwrap_or_else(|| "Attachment".into());
-    let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    let (y, m) = year_month(secs);
-    let folder = format!("{ATTACHMENTS}/{y:04}-{m:02}");
+    let folder = folder_now();
     let dir = v.resolve(&folder)?;
     fs::create_dir_all(&dir).map_err(err)?;
     // Checked again now that it exists, in case a link stands where it was made.
@@ -172,7 +207,7 @@ pub struct Found {
 }
 
 /// The text of a link target as a path: without `<>`, with `%20` and the like decoded.
-fn decode_target(target: &str) -> String {
+pub(crate) fn decode_target(target: &str) -> String {
     let t = target.trim();
     let t = t.strip_prefix('<').and_then(|s| s.strip_suffix('>')).unwrap_or(t);
     let bytes = t.as_bytes();
@@ -230,7 +265,7 @@ pub fn join_link(dir: &str, target: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
-fn parent_of(rel: &str) -> &str {
+pub(crate) fn parent_of(rel: &str) -> &str {
     rel.rfind('/').map(|i| &rel[..i]).unwrap_or("")
 }
 

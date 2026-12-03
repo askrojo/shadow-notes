@@ -377,6 +377,14 @@ m4() {
 }
 
 m5() {
+  # Pictures on the computer: saved to Attachments/YYYY-MM/ through the Storage
+  # trait (what the phone does through the folder picker), found and read back.
+  if run cargo-test-pictures bash -c "cd '$desk/src-tauri' && cargo test --lib store::tests::pictures"; then
+    pass "cargo test: pictures go to Attachments/YYYY-MM/ through the Storage trait, are found from the note and read for shadow://"
+  else
+    fail "cargo test store::tests::pictures" "see cargo-test-pictures.log"
+  fi
+
   # 1. Host: the editor in the browser preview at the plan's four viewports (the
   # formatting bar, 400 ms autosave, save on pause, discarding empty notes, renaming
   # after 3 s or on close, the landscape keyboard layout). Phone job only.
@@ -409,6 +417,18 @@ m5() {
   local now; now=$(date +%s)
   adb shell "rm -rf /sdcard/Documents/Shadow && mkdir -p /sdcard/Documents/Shadow/Work /sdcard/Documents/Shadow/Ideas /sdcard/Documents/Shadow/Inbox && cd /sdcard/Documents/Shadow && printf -- '- [ ] Milk\n- [ ] Eggs\n- [ ] Coffee beans\n' > Groceries.md && printf 'The one about quiet tools that last\n' > 'Ideas/Book ideas.md' && printf '## Q1\n\n1. Android app\n2. Sync\n' > Work/Roadmap.md && touch -d @$((now - 7200)) Work/Roadmap.md && touch -d @$((now - 3600)) 'Ideas/Book ideas.md'"
 
+  # A picture for the picker: in Download (the files app) and Pictures (the photo picker).
+  local pic="$out/shadow-test.png"
+  convert -size 480x320 xc:'#e34234' -fill white -draw "circle 240,160 240,60" "$pic" 2>/dev/null \
+    || python3 -c "import base64,sys;open(sys.argv[1],'wb').write(base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=='))" "$pic"
+  adb shell mkdir -p /sdcard/Download /sdcard/Pictures
+  adb push "$pic" /sdcard/Download/shadow-test.png > /dev/null
+  adb push "$pic" /sdcard/Pictures/shadow-test.png > /dev/null
+  adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/shadow-test.png > /dev/null 2>&1
+  adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/shadow-test.png > /dev/null 2>&1
+  adb shell content call --uri content://media/ --method scan_volume --arg external_primary > /dev/null 2>&1
+  rm -f "$pic"
+
   GRADLE_EXTRA="-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true" connected_test M5EditorTest shadow-m5
   check() { if grep -q "PASS $1" "$out/device-test.log"; then pass "  $2"; else fail "  $2" "see device-test.log and test-results/"; fi; }
   check "home lists" "instrumented: fresh install, pick Documents/Shadow, Home lists the notes"
@@ -417,6 +437,8 @@ m5() {
   check "rename after 3 s" "instrumented: changing the title renames exactly one file, 3 s after the last title edit (find before/after)"
   check "rename on close" "instrumented: a title changed just before closing renames exactly one file when the note closes"
   check "an empty new note" "instrumented: a new note left empty is discarded"
+  check "inserted picture" "instrumented: a picture added with the bar's picture button (Android's picker) renders in the note, from the notes folder through shadow://, and is in Attachments/YYYY-MM/"
+  grep -E "picture: |note now: " "$out/device-test.log" | sed 's/^ */    /' >> "$results"
   grep -E "ls: |after 3 s: |closed [0-9]+ ms" "$out/device-test.log" | sed 's/^ */    /' >> "$results"
 
   # 2. always_finish_activities 1, type, press Home, am kill, relaunch: the text is
@@ -492,7 +514,7 @@ m5() {
   adb uninstall "$pkg.test" > /dev/null 2>&1
 
   adb pull /data/local/tmp/shadow-m5/. "$out/" > /dev/null 2>&1
-  for shot in 1-before-rotate 2-after-rotate 3-landscape-keyboard 4-renamed 5-after-home 6-relaunched; do
+  for shot in 1-before-rotate 2-after-rotate 3-landscape-keyboard 4-renamed 5-after-home 6-relaunched 8-picture; do
     f="$out/$label-$shot.png"
     if [ -s "$f" ] && [ "$(stat -c %s "$f")" -gt 10000 ]; then pass "screenshot: $label $shot"
     else fail "screenshot: $label $shot" "not captured"; fi
