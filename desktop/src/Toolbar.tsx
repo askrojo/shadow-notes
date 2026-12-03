@@ -20,6 +20,8 @@ import {
   Highlighter,
   Eraser,
   Paperclip,
+  Heading,
+  ImagePlus,
 } from 'lucide-react';
 import { HIGHLIGHTS, type HighlightColor } from './highlight';
 
@@ -29,12 +31,19 @@ export function Toolbar({
   linkOpen,
   setLinkOpen,
   onAttach,
+  compact,
 }: {
   editor: Editor;
   linkOpen: boolean;
   setLinkOpen: (open: boolean | ((o: boolean) => boolean)) => void;
   /** Picks pictures, videos or files to add to the note. */
   onAttach: () => void;
+  /**
+   * The phone's bar above the keyboard (plan M5, mockup 5): the everyday formats
+   * first (bold, italic, checklist, bullets, heading, link, picture), the rest after
+   * them along the same sideways-scrolling row.
+   */
+  compact?: boolean;
 }) {
   const s = useEditorState({
     editor,
@@ -72,6 +81,67 @@ export function Toolbar({
     dom.addEventListener('keydown', onKey);
     return () => dom.removeEventListener('keydown', onKey);
   }, [editor, setLinkOpen]);
+
+  if (compact) {
+    const level = s.h1 ? 1 : s.h2 ? 2 : s.h3 ? 3 : 0;
+    // One heading button: none, then H1, H2, H3, and back to plain text.
+    const nextHeading = () => {
+      if (level === 3) run().setParagraph().run();
+      else run().setHeading({ level: (level + 1) as 1 | 2 | 3 }).run();
+    };
+    const HeadingIcon = [Heading, Heading1, Heading2, Heading3][level];
+    return (
+      <div className="toolbar phone-bar" role="toolbar" aria-label="Formatting">
+        <Btn label="Bold" active={s.bold} onClick={() => run().toggleBold().run()}>
+          <Bold />
+        </Btn>
+        <Btn label="Italic" active={s.italic} onClick={() => run().toggleItalic().run()}>
+          <Italic />
+        </Btn>
+        <Btn label="Checklist" active={s.task} onClick={() => run().toggleTaskList().run()}>
+          <ListTodo />
+        </Btn>
+        <Btn label="Bullet list" active={s.bullet} onClick={() => run().toggleBulletList().run()}>
+          <List />
+        </Btn>
+        <Btn label={level ? `Heading ${level} (tap for ${level === 3 ? 'plain text' : `heading ${level + 1}`})` : 'Heading'} active={!!level} onClick={nextHeading}>
+          <HeadingIcon />
+        </Btn>
+        <div className="link-wrap">
+          <Btn label="Link" active={s.link || linkOpen} onClick={() => setLinkOpen((o) => !o)}>
+            <LinkIcon />
+          </Btn>
+        </div>
+        <Btn label="Add a picture" onClick={onAttach}>
+          <ImagePlus />
+        </Btn>
+        <Sep />
+        <Btn label="Undo" disabled={!s.canUndo} onClick={() => run().undo().run()}>
+          <Undo2 />
+        </Btn>
+        <Btn label="Redo" disabled={!s.canRedo} onClick={() => run().redo().run()}>
+          <Redo2 />
+        </Btn>
+        <Btn label="Numbered list" active={s.ordered} onClick={() => run().toggleOrderedList().run()}>
+          <ListOrdered />
+        </Btn>
+        <Btn label="Strikethrough" active={s.strike} onClick={() => run().toggleStrike().run()}>
+          <Strikethrough />
+        </Btn>
+        <Btn label="Quote" active={s.quote} onClick={() => run().toggleBlockquote().run()}>
+          <Quote />
+        </Btn>
+        <Btn label="Code block" active={s.codeBlock} onClick={() => run().toggleCodeBlock().run()}>
+          <SquareCode />
+        </Btn>
+        <Btn label="Divider" onClick={() => run().setHorizontalRule().run()}>
+          <Minus />
+        </Btn>
+        {/* Over the note, above the bar: the bar scrolls sideways and would clip it. */}
+        {linkOpen && <LinkBox editor={editor} onClose={() => setLinkOpen(false)} />}
+      </div>
+    );
+  }
 
   return (
     <div className="toolbar" role="toolbar" aria-label="Formatting">

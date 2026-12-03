@@ -12,13 +12,13 @@ on:
       milestone:
         description: 'Milestones, for example M0 M1'
         type: string
-        default: M0 M1 M2 M3 M4
+        default: M0 M1 M2 M3 M4 M5
 
 permissions:
   contents: read
 
 env:
-  M: ${{ inputs.milestone || 'M0 M1 M2 M3 M4' }}
+  M: ${{ inputs.milestone || 'M0 M1 M2 M3 M4 M5' }}
   NDK_VERSION: 30.0.16248370
 
 jobs:

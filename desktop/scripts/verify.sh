@@ -376,6 +376,125 @@ m4() {
   done
 }
 
+m5() {
+  # 1. Host: the editor in the browser preview at the plan's four viewports (the
+  # formatting bar, 400 ms autosave, save on pause, discarding empty notes, renaming
+  # after 3 s or on close, the landscape keyboard layout). Phone job only.
+  if [ "$label" != phone ]; then
+    echo "Playwright: runs in the phone job"
+  elif ! (cd "$desk" && npx playwright --version > /dev/null 2>&1); then
+    skip "Playwright editor checks" "Playwright is not installed"
+  else
+    if run playwright bash -c "cd '$desk' && CI=1 npx playwright test e2e/editor.spec.ts"; then
+      pass "Playwright editor: $(grep -oE '[0-9]+ passed' "$out/playwright.log" | tail -n 1) (4 viewports)"
+    else
+      fail "Playwright editor" "see playwright.log"
+    fi
+    for v in phone-portrait phone-landscape tablet-portrait tablet-landscape; do
+      for t in "formatting bar" "autosave: typing" "autosave: leaving" "discard empty notes" "rename after 3 s" "rename on close" "landscape keyboard"; do
+        if grep -E "✓.*\[$v\].*› $t" "$out/playwright.log" > /dev/null; then pass "  Playwright $v: $t"
+        else fail "  Playwright $v: $t" "did not run or did not pass"; fi
+      done
+    done
+  fi
+
+  echo "Device: $label"
+  if [ -z "${ANDROID_HOME:-}" ] || [ -z "${NDK_HOME:-}" ] || ! device; then
+    skip "M5 device checks" "needs the Android SDK, NDK and a device on adb"
+    return
+  fi
+  debug_build || return
+
+  # A few notes in Documents/Shadow, newest first: Groceries, Book ideas, Roadmap.
+  local now; now=$(date +%s)
+  adb shell "rm -rf /sdcard/Documents/Shadow && mkdir -p /sdcard/Documents/Shadow/Work /sdcard/Documents/Shadow/Ideas /sdcard/Documents/Shadow/Inbox && cd /sdcard/Documents/Shadow && printf -- '- [ ] Milk\n- [ ] Eggs\n- [ ] Coffee beans\n' > Groceries.md && printf 'The one about quiet tools that last\n' > 'Ideas/Book ideas.md' && printf '## Q1\n\n1. Android app\n2. Sync\n' > Work/Roadmap.md && touch -d @$((now - 7200)) Work/Roadmap.md && touch -d @$((now - 3600)) 'Ideas/Book ideas.md'"
+
+  GRADLE_EXTRA="-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true" connected_test M5EditorTest shadow-m5
+  check() { if grep -q "PASS $1" "$out/device-test.log"; then pass "  $2"; else fail "  $2" "see device-test.log and test-results/"; fi; }
+  check "home lists" "instrumented: fresh install, pick Documents/Shadow, Home lists the notes"
+  check "rotation keeps" "instrumented: rotating mid-edit keeps the cursor and the text (screenshots 1-before-rotate, 2-after-rotate)"
+  check "landscape keyboard" "instrumented: on its side with the keyboard up, the formatting bar stays and (short window) the folder line goes"
+  check "rename after 3 s" "instrumented: changing the title renames exactly one file, 3 s after the last title edit (find before/after)"
+  check "rename on close" "instrumented: a title changed just before closing renames exactly one file when the note closes"
+  check "empty new note" "instrumented: a new note left empty is discarded"
+  grep -E "ls: |after 3 s: |closed [0-9]+ ms" "$out/device-test.log" | sed 's/^ */    /' >> "$results"
+
+  # 2. always_finish_activities 1, type, press Home, am kill, relaunch: the text is
+  # in the file. Driven from here (a test can't kill its own process): the page logs
+  # where things are (shadow-home "ui {...}", CSS pixels).
+  local scale; scale=$(adb shell wm density | tr -d '\r' | grep -oE '[0-9]+' | tail -n 1)
+  css_tap() { # css_tap "x,y"
+    local x=${1%,*} y=${1#*,}
+    adb shell input tap "$(awk "BEGIN{print int($x*$scale/160)}")" "$(awk "BEGIN{print int($y*$scale/160)}")"
+  }
+  ui_wait() { # ui_wait <grep -E pattern> <key>: the last ui line matching, then its "key":"x,y"
+    local line=""
+    for _ in $(seq 1 60); do
+      line=$(adb logcat -d -s shadow-home:I | grep ": ui " | grep -E "$1" | tail -n 1)
+      [ -n "$line" ] && echo "$line" | grep -q "\"$2\":\"[0-9]" && break
+      sleep 0.5
+    done
+    echo "$line" | grep -oE "\"$2\":\"[0-9.]+,[0-9.]+\"" | head -n 1 | cut -d'"' -f4
+  }
+  local kill_note="/sdcard/Documents/Shadow/Kill check.md"
+  adb shell "printf 'Start of the note.\n' > '$kill_note'"
+  adb shell settings put global always_finish_activities 1
+  adb shell am force-stop "$pkg"; sleep 1; adb logcat -c
+  adb shell am start -W -n "$pkg/.AccessActivity" -a android.intent.action.MAIN -c android.intent.category.LAUNCHER > "$out/kill-launch.log" 2>&1
+  local at; at=$(ui_wait '"rowPath":"Kill check.md"' row)
+  echo "Kill check row at $at (CSS px, density $scale)" | tee "$out/kill.log"
+  if [ -z "$at" ]; then
+    fail "always_finish_activities 1, type, Home, am kill, relaunch: the text is in the file" "Home did not show Kill check.md first (see kill.log)"
+  else
+    sleep 1; css_tap "$at"
+    at=$(ui_wait '"open":"Kill check.md"' body)
+    echo "body at $at" | tee -a "$out/kill.log"
+    sleep 1; [ -n "$at" ] && css_tap "$at"; sleep 1
+    adb shell input keyevent KEYCODE_MOVE_END
+    # Typed, then Home straight away (one shell, so no pause between them).
+    adb shell "input text 'Typed%sbefore%sHome' && input keyevent KEYCODE_HOME" 
+    local typed_at; typed_at=$(date +%s.%N)
+    sleep 1
+    adb exec-out screencap -p > "$out/$label-5-after-home.png"
+    adb shell dumpsys activity activities | grep -E "app.shadow.notepad/.MainActivity" | head -n 3 | sed 's/^ */  activity: /' | tee -a "$out/kill.log"
+    adb shell am kill "$pkg"
+    sleep 1
+    local pid; pid=$(adb shell pidof "$pkg" | tr -d '\r')
+    echo "after am kill: pid '${pid}'" | tee -a "$out/kill.log"
+    adb shell cat "'$kill_note'" | tee "$out/kill-file.txt"
+    adb logcat -d | grep -E "shadow-home.*mark|shadow notes:" | tail -n 5 >> "$out/kill.log"
+    if [ -n "$pid" ]; then
+      fail "always_finish_activities 1, type, Home, am kill" "the process was still running after am kill (pid $pid)"
+    elif grep -q "Typed before Home" "$out/kill-file.txt"; then
+      pass "always_finish_activities 1, type, Home, am kill \$PKG: the text is in the file (Kill check.md: $(tr '\n' ' ' < "$out/kill-file.txt"))"
+    else
+      fail "always_finish_activities 1, type, Home, am kill: the text is in the file" "the file holds: $(tr '\n' ' ' < "$out/kill-file.txt")"
+    fi
+    # Relaunch: the note shows the text.
+    adb logcat -c
+    adb shell am start -W -n "$pkg/.AccessActivity" -a android.intent.action.MAIN -c android.intent.category.LAUNCHER >> "$out/kill-launch.log" 2>&1
+    at=$(ui_wait '"rowPath":"Kill check.md"' row)
+    if [ -n "$at" ]; then
+      sleep 1; css_tap "$at"; at=$(ui_wait '"open":"Kill check.md"' body); sleep 2
+      adb exec-out screencap -p > "$out/$label-6-relaunched.png"
+      if adb logcat -d -s shadow-home:I | grep ": ui " | grep '"open":"Kill check.md"' | grep -q "Typed before Home"; then pass "relaunched: the note shows the typed text (screenshot $label-6-relaunched)"
+      else fail "relaunched: the note shows the typed text" "see logcat"; fi
+    else
+      fail "relaunched: Home shows the note" "no row reported"
+    fi
+  fi
+  adb shell settings put global always_finish_activities 0
+  adb uninstall "$pkg" > /dev/null 2>&1
+  adb uninstall "$pkg.test" > /dev/null 2>&1
+
+  adb pull /data/local/tmp/shadow-m5/. "$out/" > /dev/null 2>&1
+  for shot in 1-before-rotate 2-after-rotate 3-landscape-keyboard 4-renamed 5-after-home 6-relaunched; do
+    f="$out/$label-$shot.png"
+    if [ -s "$f" ] && [ "$(stat -c %s "$f")" -gt 10000 ]; then pass "screenshot: $label $shot"
+    else fail "screenshot: $label $shot" "not captured"; fi
+  done
+}
+
 finish() {
   echo >> "$results"
   echo "$M: $passed passed, $failed failed, $skipped skipped" | tee -a "$results"
@@ -390,6 +509,7 @@ for M in "$@"; do
     M2) begin M2; m2 ;;
     M3) begin M3; m3 ;;
     M4) begin M4; m4 ;;
+    M5) begin M5; m5 ;;
     *) echo "No checks written for $M yet."; exit 2 ;;
   esac
   finish || status=1

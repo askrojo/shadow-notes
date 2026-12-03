@@ -182,6 +182,8 @@ export type FakeAgent = {
   write(path: string, content: string): void;
   remove(path: string): void;
   rename(from: string, to: string): void;
+  /** Every note's path, sorted (for tests: what is in the folder). */
+  list(): string[];
 };
 
 /** In-memory stand-in with the same naming rules as the Rust side (simplified). */
@@ -268,6 +270,7 @@ export function memoryVault(
     },
     agent: {
       read: (p) => files.get(p),
+      list: () => [...files.keys()].sort(),
       write: (p, c) => {
         const isNew = !files.has(p);
         files.set(p, c);

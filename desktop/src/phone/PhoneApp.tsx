@@ -10,7 +10,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Folder, FolderPlus, Inbox, Menu, NotebookText, Plus, RefreshCw, RotateCcw, Settings, Trash2 } from 'lucide-react';
 import { vault, type HomeData, type HomeRow, type Trashed } from '../vault';
-import { onBack, onShare, saveShare, reportFirstRow, reportUi, haptic, mark } from '../android';
+import { onBack, onShare, onLeave, saveShare, reportFirstRow, reportUi, haptic, mark } from '../android';
 import { sync, syncSummary, type SyncStatus } from '../sync';
 import type { EditorHandle, SaveState } from '../NoteEditor';
 import { ago } from '../time';
@@ -37,14 +37,14 @@ type Snack = { id: number; text: string; undo?: () => void };
 type Sheet = { kind: 'newFolder' } | { kind: 'deleteFolder'; folder: FolderInfo } | { kind: 'emptyTrash' };
 type Panel = 'trash' | 'settings' | 'sync';
 
-function useWindowWidth(): number {
-  const [w, setW] = useState(() => window.innerWidth);
+function useWindowSize(): { width: number; height: number } {
+  const [size, setSize] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
   useEffect(() => {
-    const on = () => setW(window.innerWidth);
+    const on = () => setSize((s) => (s.width === window.innerWidth && s.height === window.innerHeight ? s : { width: window.innerWidth, height: window.innerHeight }));
     window.addEventListener('resize', on);
     return () => window.removeEventListener('resize', on);
   }, []);
-  return w;
+  return size;
 }
 
 /** Minutes tick on ("Synced 2 min ago", today's grouping after midnight). */
@@ -60,7 +60,9 @@ function useNow(): number {
 let snackIds = 0;
 
 export default function PhoneApp() {
-  const width = useWindowWidth();
+  const { width, height } = useWindowSize();
+  /** A phone on its side: with the keyboard up the note gets the short layout (plan W5). */
+  const short = height < 500;
   const wc = widthClass(width);
   const twoPane = wc === 'expanded';
   const now = useNow();
@@ -178,7 +180,11 @@ export default function PhoneApp() {
   // ---- Notes ----
   const flush = () => editorRef.current?.flush() ?? Promise.resolve();
 
-  /** Removes the note just left if it was new and nothing was written in it. */
+  /**
+   * Removes the note just left if it was made here, never named, and has no text
+   * (plan M5: empty notes are discarded). The folder's own check keeps any note
+   * with text in it.
+   */
   const tidy = async (path: string | undefined) => {
     if (!path || !fresh.current.has(path)) return;
     fresh.current.delete(path);
@@ -346,12 +352,8 @@ export default function PhoneApp() {
     return () => window.removeEventListener('keydown', onKey);
   }, [sheet, drawer]);
 
-  // Save when the app goes to the background.
-  useEffect(() => {
-    const onHide = () => document.visibilityState === 'hidden' && void flush();
-    document.addEventListener('visibilitychange', onHide);
-    return () => document.removeEventListener('visibilitychange', onHide);
-  }, []);
+  // Save when the app leaves the screen: Android's onPause, hidden, or unloaded (plan M5).
+  useEffect(() => onLeave(() => void flush()), []);
 
   const rootRef = useRef<HTMLDivElement>(null);
   const screen = panel ?? (open && !twoPane ? 'note' : 'home');
@@ -362,11 +364,20 @@ export default function PhoneApp() {
       const r = rootRef.current?.querySelector(sel)?.getBoundingClientRect();
       return r && r.width ? `${Math.round(r.left + r.width / 2)},${Math.round(r.top + r.height / 2)}` : null;
     };
+    const rowAt = (n: number) => {
+      const el = rootRef.current?.querySelectorAll<HTMLElement>('.ph-row')[n];
+      return el ? { at: at(`.ph-row[data-path="${CSS.escape(el.dataset.path ?? '')}"]`), path: el.dataset.path ?? null } : { at: null, path: null };
+    };
     let t = 0;
     let tries = 0;
+    let last = '';
     const send = () => {
-      const row = at('.ph-row');
-      reportUi({
+      const row = rowAt(0);
+      const row2 = rowAt(1);
+      // The open note (plan M5's device checks): where to tap, the cursor and text.
+      const ed = open ? editorRef.current?.state() : undefined;
+      const where = rootRef.current?.querySelector<HTMLElement>('.ph-where');
+      const state = {
         drawer,
         screen,
         width: wc,
@@ -374,14 +385,36 @@ export default function PhoneApp() {
         sheet: sheet?.kind ?? null,
         notes: data?.notes.length ?? -1,
         menu: at('[data-test=menu]'),
-        row,
-      });
+        row: row.at,
+        rowPath: row.path,
+        row2: row2.at,
+        row2Path: row2.path,
+        fab: at('.ph-fab'),
+        title: open ? at('.ph-editor .title') : null,
+        body: open ? at('.ph-editor .body .tiptap') : null,
+        bar: open ? at('.ph-editor .phone-bar') : null,
+        whereShown: !!where && getComputedStyle(where).visibility !== 'hidden',
+        ime: document.documentElement.classList.contains('ime'),
+        short,
+        cursor: ed?.cursor ?? null,
+        chars: ed?.chars ?? null,
+        scroll: ed?.scroll ?? null,
+        text: ed?.text ?? null,
+        save,
+      };
+      const json = JSON.stringify(state);
+      if (json !== last) {
+        last = json;
+        reportUi(state);
+      }
       // The rows can be drawn a moment after the listing arrives: report again when they are.
-      if (!row && data?.notes.length && screen === 'home' && ++tries < 20) t = window.setTimeout(send, 500);
+      if (!row.at && data?.notes.length && screen === 'home' && ++tries < 20) t = window.setTimeout(send, 500);
+      // With a note open, the cursor and text change without a render here: keep reporting.
+      else if (open) t = window.setTimeout(send, 400);
     };
     t = window.setTimeout(send, 250);
     return () => window.clearTimeout(t);
-  }, [drawer, screen, wc, open, sheet, data]);
+  }, [drawer, screen, wc, open, sheet, data, save, short]);
 
   // Keeps a copy of Home's markup for the next cold start (public/shell.js), when
   // Home shows the top of the full list with nothing over it.
@@ -505,10 +538,7 @@ export default function PhoneApp() {
           key={open.session}
           path={open.path}
           register={(h) => (editorRef.current = h)}
-          onSaveState={(s) => {
-            setSave(s);
-            if (s === 'saved') fresh.current.delete(open.path);
-          }}
+          onSaveState={(s) => setSave(s)}
           onNotice={(m) => say(m)}
           onOpenWikilink={(target) => {
             const hit = allPaths.find((p) => titleOf(p).toLowerCase() === target.toLowerCase());
@@ -517,13 +547,19 @@ export default function PhoneApp() {
           notes={allPaths}
           focus={open.focus}
           onRename={(t) => void rename(open.path, t)}
+          phone
+          onRenamed={(to, from) => {
+            fresh.current.delete(from);
+            setOpen((o) => (o && o.path === from ? { ...o, path: to } : o));
+            void refresh();
+          }}
         />
       </Suspense>
     </div>
   ) : null;
 
   return (
-    <div className={`ph mobile ph-${wc}`} ref={rootRef}>
+    <div className={`ph mobile ph-${wc}${short ? ' ph-short' : ''}`} ref={rootRef}>
       {twoPane ? (
         <div className="ph-two">
           <section className="ph-pane-list">{home}</section>
