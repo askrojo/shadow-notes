@@ -49,7 +49,11 @@ class MainActivity : TauriActivity() {
             return
         }
         shell.onCreate()
-        SyncWorker.schedule(this)
+        // Background sync can be scheduled once Home is up; it needn't hold up the start.
+        val app = applicationContext
+        android.os.Handler(mainLooper).postDelayed({
+            Thread({ SyncWorker.schedule(app) }, "shadow-schedule").start()
+        }, 5000)
         take(intent)
         takePair(intent)
     }
