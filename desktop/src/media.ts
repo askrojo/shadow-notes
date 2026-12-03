@@ -14,6 +14,7 @@
  *
  * Files live in `Attachments/<year>-<month>/` (see src-tauri/src/attachments.rs).
  */
+import { mark } from './android';
 import { Node, mergeAttributes, type Editor } from '@tiptap/core';
 import type MarkdownIt from 'markdown-it';
 import type { Node as PMNode } from '@tiptap/pm/model';
@@ -324,8 +325,10 @@ export const Media = Node.create<{ notePath: () => string }>({
         box.replaceChildren(el('div', 'media-missing', `Not found: ${nameOf(current.attrs.src as string)}`), actionBar(remove));
       };
 
+      mark(`media: finding ${String(current.attrs.src)} for ${notePath(editor)}`);
       void vault.findAttachment(notePath(editor), current.attrs.src as string).then(
         (found: Found | null) => {
+          mark(`media: found ${found ? found.rel : 'nothing'}`);
           if (!found) return missing();
           const url = vault.fileUrl(found);
           if (kind === 'video' || kind === 'audio') {
@@ -341,7 +344,11 @@ export const Media = Node.create<{ notePath: () => string }>({
           img.src = url;
           img.alt = current.attrs.alt as string;
           img.draggable = false;
-          img.addEventListener('error', missing);
+          img.addEventListener('error', () => {
+            mark(`media: ${url} did not load`);
+            missing();
+          });
+          img.addEventListener('load', () => mark(`media: ${url} loaded`));
           // One click selects the picture (Delete removes it); a double click shows it full size.
           img.addEventListener('dblclick', () => lightbox(url, img.alt, editor));
           shown = img;
@@ -371,7 +378,10 @@ export const Media = Node.create<{ notePath: () => string }>({
           box.replaceChildren(img, handle, actionBar(iconButton('expand', 'View full size', () => lightbox(url, img.alt, editor)), remove));
           applyWidth();
         },
-        () => missing(),
+        (e) => {
+          mark(`media: finding failed: ${String(e)}`);
+          missing();
+        },
       );
       applyWidth();
 
