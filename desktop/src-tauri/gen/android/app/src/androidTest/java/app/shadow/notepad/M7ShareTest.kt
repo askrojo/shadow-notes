@@ -329,7 +329,6 @@ class M7ShareTest {
         waitSheetGone()
         big.delete()
         sh("rm -f '$root/$path'")
-        device.pressHome()
     }
 
     companion object {
