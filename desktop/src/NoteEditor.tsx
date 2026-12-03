@@ -8,6 +8,7 @@ import { WikilinkMenu } from './WikilinkMenu';
 import { vault, titleOf, parentOf, revealWindow, openLink } from './vault';
 import { merge3 } from './merge';
 import { wikilinkAt } from './wikilinks';
+import { mark } from './android';
 import { saveFiles, filesOf, cardFor, screenshotName, type CardContent } from './media';
 import type { EditorView } from '@tiptap/pm/view';
 
@@ -245,7 +246,13 @@ function LoadedEditor({
     if (!editor || editor.isDestroyed) return;
     const big = files.reduce((n, f) => n + f.size, 0) > 8 * 1024 * 1024;
     if (big) onNotice(files.length === 1 ? `Adding "${files[0].name}"…` : `Adding ${files.length} files…`);
-    void saveFiles(files, parentOf(pathRef.current), onNotice).then((content) => {
+    mark(`pictures: saving ${files.length} (${files.map((f) => `${f.name} ${f.size} B`).join(', ')})`);
+    const notice = (m: string) => {
+      mark(`pictures: ${m}`);
+      onNotice(m);
+    };
+    void saveFiles(files, parentOf(pathRef.current), notice).then((content) => {
+      mark(`pictures: saved ${content.length}`);
       insertCards(content, at);
       if (big && content.length) onNotice(files.length === 1 ? `Added "${files[0].name}".` : `Added ${content.length} files.`);
     });
@@ -509,6 +516,7 @@ function LoadedEditor({
         hidden
         onChange={(e) => {
           const files = Array.from(e.target.files ?? []);
+          mark(`pictures: the picker gave ${files.length}`);
           e.target.value = '';
           if (files.length) attachRef.current(files);
         }}

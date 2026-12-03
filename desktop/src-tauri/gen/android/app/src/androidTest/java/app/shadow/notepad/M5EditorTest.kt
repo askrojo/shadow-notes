@@ -374,6 +374,7 @@ class M5EditorTest {
                 }
             }
             if (hit != null) {
+                Log.i(TAG, "files app: tapping '${hit.text ?: hit.contentDescription}' at ${hit.visibleBounds}")
                 hit.click()
                 picked = true
                 break
@@ -397,6 +398,7 @@ class M5EditorTest {
             } else if (device.hasObject(docsui) && !triedRoots) {
                 // Not in Recent: open Downloads from the side list.
                 triedRoots = true
+                Log.i(TAG, "files app: the test picture is not here, opening Downloads")
                 device.findObject(By.desc(Pattern.compile("Show roots|Open navigation drawer", Pattern.CASE_INSENSITIVE)))?.click()
                 Thread.sleep(1_200)
                 device.findObject(By.text(Pattern.compile("Downloads?", Pattern.CASE_INSENSITIVE)))?.click()
