@@ -8,6 +8,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.net.Uri
 import android.os.Handler
+import android.provider.DocumentsContract
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
@@ -85,7 +86,8 @@ class M7ShareTest {
             Thread.sleep(150)
         }
         shot("missing-${what.replace(Regex("[^A-Za-z0-9]+"), "-")}")
-        fail("not on screen: $what")
+        val windows = instrumentation.uiAutomation.windows.joinToString { "${it.title}" }
+        fail("not on screen: $what (windows: $windows; in front: ${resumed()})")
         throw IllegalStateException()
     }
 
@@ -108,7 +110,21 @@ class M7ShareTest {
         sh("find $root -type f").lines().map { it.trim().removePrefix("$root/") }
             .filter { it.isNotEmpty() && !it.startsWith(".trash") && !it.startsWith(".shadow-tmp") }.sorted()
 
-    private fun read(path: String): String = sh("cat '$root/$path'")
+    // Through the granted folder: the test's shell commands get no shell, so a name
+    // with a space can't be quoted for them.
+    private fun doc(path: String): Uri =
+        DocumentsContract.buildDocumentUriUsingTree(FolderGrant.tree(ctx)!!, "primary:Documents/Shadow/$path")
+
+    private fun read(path: String): String = try {
+        ctx.contentResolver.openInputStream(doc(path))!!.use { it.readBytes().toString(Charsets.UTF_8) }
+    } catch (e: Exception) {
+        ""
+    }
+
+    private fun size(path: String): Long =
+        ctx.contentResolver.query(doc(path), arrayOf(DocumentsContract.Document.COLUMN_SIZE), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getLong(0) else -1L
+        } ?: -1L
 
     private fun month(): String {
         val c = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
@@ -249,7 +265,7 @@ class M7ShareTest {
             ?: run { fail("no Inbox note links the pictures: $got"); "" }
         val text = read(note)
         assertTrue("the note's links: $text", text.contains("![Red square](<../$dir/Red square.png>)") && text.contains("![Blue square](<../$dir/Blue square.png>)"))
-        assertEquals("a picture changed on the way", a.length().toString(), sh("stat -c %s '$root/$dir/Red square.png'").trim())
+        assertEquals("a picture changed on the way", a.length(), size("$dir/Red square.png"))
         Log.i(TAG, "PASS two pictures (SEND_MULTIPLE) in $dir, linked from $note")
         waitSheetGone()
 
@@ -319,8 +335,7 @@ class M7ShareTest {
         waitFor("video", text("^video$"))
         shot("9-video-saved")
         val path = "Attachments/${month()}/Big video.mp4"
-        val size = sh("stat -c %s '$root/$path'").trim()
-        assertEquals("the copy's size", (200L * 1024 * 1024).toString(), size)
+        assertEquals("the copy's size", 200L * 1024 * 1024, size(path))
         val note = files().firstOrNull { it.startsWith("Inbox/") && read(it).contains("Big video") }
         assertTrue("no Inbox note links the video", note != null)
         Log.i(TAG, "big video: copied 200 MB in $ms ms; the main thread's longest stall was $worst ms")
@@ -328,7 +343,7 @@ class M7ShareTest {
         Log.i(TAG, "PASS 200 MB video copied to $path off the main thread ($ms ms, longest main-thread stall $worst ms), linked from $note")
         waitSheetGone()
         big.delete()
-        sh("rm -f '$root/$path'")
+        DocumentsContract.deleteDocument(ctx.contentResolver, doc(path))
     }
 
     companion object {

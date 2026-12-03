@@ -185,7 +185,7 @@ connected_test() {
   done
   grep -E "Console|Uncaught" "$out/logcat.txt" | head -n 30
   grep -E "FATAL EXCEPTION|AndroidRuntime|panicked|RustStdoutStderr|UnsatisfiedLink|Fatal signal|TestRunner: failed" -A3 "$out/logcat.txt" | head -n 80
-  grep -E " ($tag|shadow-shell|shadow-onboard|shadow-home)" "$out/logcat.txt" | grep -v "shadow-home.*: ui " | sed -E "s/^.*($tag|shadow-shell|shadow-onboard|shadow-home)[^:]*: /  /" | tee "$out/device-test.log"
+  grep -E " ($tag|shadow-shell|shadow-onboard|shadow-home|shadow-share)" "$out/logcat.txt" | grep -v "shadow-home.*: ui " | sed -E "s/^.*($tag|shadow-shell|shadow-onboard|shadow-home|shadow-share)[^:]*: /  /" | tee "$out/device-test.log"
   return $ok
 }
 
@@ -661,8 +661,14 @@ m7() {
     fail "adb share creates a note in Shadow/Inbox" "Inbox/Test.md holds: $(tr '\n' ' ' < "$out/inbox-test.md")"
   fi
   adb shell dumpsys activity activities > "$out/dumpsys-activities.log"
-  local main; main=$(grep MainActivity "$out/dumpsys-activities.log")
-  if [ -z "$main" ]; then pass "dumpsys activity activities | grep MainActivity is empty"
+  # Android 16 also lists finished activities from earlier runs in its history
+  # ("source=ActivityRecord{...}" lines of past orientation requests), which a
+  # force-stop doesn't clear; those are not running activities.
+  local raw main; raw=$(grep -c MainActivity "$out/dumpsys-activities.log")
+  main=$(grep MainActivity "$out/dumpsys-activities.log" | grep -v "source=ActivityRecord")
+  grep MainActivity "$out/dumpsys-activities.log" | head -n 8 | sed 's/^ */  dumpsys: /'
+  if [ "$raw" = 0 ]; then pass "dumpsys activity activities | grep MainActivity is empty"
+  elif [ -z "$main" ]; then pass "dumpsys activity activities | grep MainActivity: no MainActivity running ($raw history lines from earlier runs, source=ActivityRecord, left out)"
   else echo "$main" | head -n 5; fail "dumpsys activity activities | grep MainActivity is empty" "MainActivity is there"; fi
   grep -E "ShareActivity" "$out/dumpsys-activities.log" | head -n 3 | sed 's/^ */  activity: /'
 
