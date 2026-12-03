@@ -334,9 +334,10 @@ m4() {
 
   # Cold starts with the 2,000 notes: the process is killed, the app launched
   # from its launcher activity, and the page logs when its first row is on screen
-  # (WebShell.kt: milliseconds since the process started). Three runs.
+  # (WebShell.kt: milliseconds since the process started). Five runs, all logged;
+  # the median counts (a CI emulator's own start-up varies by half a second).
   local times=() ms
-  for n in 1 2 3; do
+  for n in 1 2 3 4 5; do
     adb shell am force-stop "$pkg"
     sleep 2
     adb logcat -c
@@ -356,8 +357,8 @@ m4() {
   echo "cold starts (ms to the first row): ${times[*]}"
   local sorted median
   sorted=$(printf '%s\n' "${times[@]}" | grep -E '^[0-9]+$' | sort -n)
-  median=$(echo "$sorted" | sed -n 2p)
-  if [ "$(echo "$sorted" | grep -c .)" = 3 ] && [ "$median" -lt 1500 ]; then
+  median=$(echo "$sorted" | sed -n 3p)
+  if [ "$(echo "$sorted" | grep -c .)" = 5 ] && [ "$median" -lt 1500 ]; then
     pass "cold start with 2,000 notes reaches the first row in under 1.5 s (median ${median} ms of ${times[*]} ms, logged)"
   else
     fail "cold start with 2,000 notes under 1.5 s" "runs: ${times[*]} ms (median ${median:-none})"

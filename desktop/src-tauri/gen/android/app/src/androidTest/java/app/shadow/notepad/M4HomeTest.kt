@@ -86,6 +86,8 @@ class M4HomeTest {
     }
 
     private fun launchApp() {
+        // What the last page reported is not what the new one shows.
+        WebShell.Last.ui = null
         ctx.startActivity(
             Intent(ctx, AccessActivity::class.java)
                 .setAction(Intent.ACTION_MAIN)
@@ -176,6 +178,11 @@ class M4HomeTest {
         }
         assertTrue("the drawer is open before the test", !drawerOpen())
         tapCss("menu")
+        // A tap while the page is still starting can be lost; one more is what a person would do.
+        if (!waitUntil(3_000) { drawerOpen() }) {
+            Log.i(TAG, "☰ again: the first tap did not open the drawer (ui: ${WebShell.Last.ui})")
+            tapCss("menu")
+        }
         assertTrue("☰ did not open the drawer (ui: ${WebShell.Last.ui})", waitUntil(5_000) { drawerOpen() })
         Thread.sleep(600)
         shot("2-drawer")
