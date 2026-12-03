@@ -8,17 +8,19 @@
 // it never clears the note in the right pane.
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Folder, FolderPlus, Inbox, Menu, NotebookText, Plus, RefreshCw, RotateCcw, Settings, Trash2 } from 'lucide-react';
-import { vault, type HomeData, type HomeRow, type Trashed } from '../vault';
-import { onBack, onShare, onLeave, saveShare, reportFirstRow, reportUi, haptic, mark } from '../android';
+import { ArrowLeft, ExternalLink, Folder, FolderOpen, FolderPlus, Inbox, Menu, NotebookText, Plus, RefreshCw, RotateCcw, Settings, Trash2 } from 'lucide-react';
+import { vault, openLink, type HomeData, type HomeRow, type Trashed } from '../vault';
+import { onBack, onShare, onLeave, saveShare, reportFirstRow, reportUi, haptic, mark, appVersion } from '../android';
+import { chooseTheme, themeChoice, type ThemeChoice } from '../theme';
+import PhoneSearch from './Search';
 import { sync, syncSummary, type SyncStatus } from '../sync';
 import type { EditorHandle, SaveState } from '../NoteEditor';
-import { ago } from '../time';
 import {
   layoutItems,
   notesIn,
   parentOf,
   rowTime,
+  daysLeft,
   titleOf,
   topFolders,
   visibleItems,
@@ -29,7 +31,6 @@ import {
 } from './layout';
 
 const NoteEditor = lazy(() => import('../NoteEditor').then((m) => ({ default: m.NoteEditor })));
-const QuickSearch = lazy(() => import('../QuickSearch').then((m) => ({ default: m.QuickSearch })));
 const SyncPanel = lazy(() => import('../SyncPanel').then((m) => ({ default: m.SyncPanel })));
 
 type Open = { path: string; focus: 'title' | 'body'; session: number };
@@ -74,6 +75,9 @@ export default function PhoneApp() {
   const [open, setOpen] = useState<Open | null>(null);
   const [panel, setPanel] = useState<Panel | null>(null);
   const [searching, setSearching] = useState(false);
+  const [query, setQuery] = useState('');
+  /** The open note came from search (one pane): Back from it goes back to the results. */
+  const fromSearch = useRef(false);
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [snack, setSnack] = useState<Snack | null>(null);
   /** Notes and folders just sent to the Trash, hidden before the listing catches up. */
@@ -195,9 +199,12 @@ export default function PhoneApp() {
     }
   };
 
-  const openNote = async (path: string, focus: 'title' | 'body' = 'body') => {
+  const openNote = async (path: string, focus: 'title' | 'body' = 'body', viaSearch = false) => {
     setDrawer(false);
-    setSearching(false);
+    // Two panes: the results stay on the left. One pane: the note takes the screen,
+    // and Back returns to the results.
+    fromSearch.current = viaSearch && !twoPane;
+    if (!viaSearch || !twoPane) setSearching(false);
     if (open?.path === path) return;
     const before = open?.path;
     await editorRef.current?.close().catch(() => undefined);
@@ -209,12 +216,18 @@ export default function PhoneApp() {
     const before = open?.path;
     await editorRef.current?.close().catch(() => undefined);
     setOpen(null);
+    if (fromSearch.current) {
+      fromSearch.current = false;
+      setSearching(true);
+    }
     await tidy(before);
     void refresh();
   };
 
   const newNote = async () => {
     setDrawer(false);
+    setSearching(false);
+    fromSearch.current = false;
     try {
       const path = await vault.createNote(filter, 'Untitled');
       fresh.current.add(path);
@@ -395,6 +408,26 @@ export default function PhoneApp() {
         width: wc,
         open: open?.path ?? null,
         sheet: sheet?.kind ?? null,
+        search: searching ? query : null,
+        hits: searching ? rootRef.current?.querySelectorAll('[data-test=results] .ph-row').length ?? 0 : null,
+        noResults: searching && !!rootRef.current?.querySelector('[data-test=no-results]'),
+        hit: searching ? at('[data-test=results] .ph-row') : null,
+        panel: panel ?? null,
+        // Plan M6's device checks: search, Trash and Settings.
+        searchAt: at('.ph-search-text'),
+        clear: at('[data-test=search] [aria-label=Clear]'),
+        dTrash: drawer ? at('[data-test=d-trash]') : null,
+        dSettings: drawer ? at('[data-test=d-settings]') : null,
+        trashRows: panel === 'trash' ? rootRef.current?.querySelectorAll('[data-test=trash] .ph-trow').length ?? 0 : null,
+        restore: panel === 'trash' ? at('[data-test=trash] .ph-restore') : null,
+        emptyTrash: panel === 'trash' ? at('[data-test=empty-trash]') : null,
+        confirm: sheet ? at('.ph-sheet .danger') : null,
+        dark: panel === 'settings' ? at('[data-test=settings] [role=radio]:nth-child(3)') : null,
+        system: panel === 'settings' ? at('[data-test=settings] [role=radio]:nth-child(1)') : null,
+        change: panel === 'settings' ? at('[data-test=change-folder]') : null,
+        folder: panel === 'settings' ? rootRef.current?.querySelector('[data-test=folder]')?.textContent ?? null : null,
+        theme: document.documentElement.getAttribute('data-theme'),
+        snack: snack?.text ?? null,
         notes: data?.notes.length ?? -1,
         menu: at('[data-test=menu]'),
         row: row.at,
@@ -425,12 +458,13 @@ export default function PhoneApp() {
       }
       // The rows can be drawn a moment after the listing arrives: report again when they are.
       if (!row.at && data?.notes.length && screen === 'home' && ++tries < 20) t = window.setTimeout(send, 500);
-      // With a note open, the cursor and text change without a render here: keep reporting.
-      else if (open) t = window.setTimeout(send, 400);
+      // With a note open, the cursor and text change without a render here: keep
+      // reporting; the same while search results arrive.
+      else if (open || searching || panel) t = window.setTimeout(send, 400);
     };
     t = window.setTimeout(send, 250);
     return () => window.clearTimeout(t);
-  }, [drawer, screen, wc, open, sheet, data, save, short]);
+  }, [drawer, screen, wc, open, sheet, data, save, short, searching, query, panel, snack]);
 
   // Keeps a copy of Home's markup for the next cold start (public/shell.js), when
   // Home shows the top of the full list with nothing over it.
@@ -532,6 +566,20 @@ export default function PhoneApp() {
     </div>
   );
 
+  const search = searching ? (
+    <PhoneSearch
+      query={query}
+      onQuery={setQuery}
+      onOpen={(p) => void openNote(p, 'body', true)}
+      onClose={() => {
+        setSearching(false);
+        setQuery('');
+      }}
+      selected={twoPane ? open?.path ?? null : null}
+      now={now}
+    />
+  ) : null;
+
   const editor = open ? (
     <div className="ph-editor">
       <header className="ph-ebar">
@@ -580,7 +628,7 @@ export default function PhoneApp() {
           window turns between one pane and two (a phone on its side, split screen),
           the open note stays mounted, with its cursor, scroll and undo (plan W7). */}
       <div className={twoPane ? 'ph-two' : 'ph-col'}>
-        {twoPane || !open ? <section className={twoPane ? 'ph-pane-list' : 'ph-solo'}>{home}</section> : null}
+        {twoPane || !open ? <section className={twoPane ? 'ph-pane-list' : 'ph-solo'}>{search ?? home}</section> : null}
         {twoPane || open ? (
           <section className={twoPane ? 'ph-pane-note' : 'ph-solo'}>
             {editor ?? (
@@ -592,8 +640,35 @@ export default function PhoneApp() {
         ) : null}
       </div>
 
-      {panel === 'trash' && <TrashPanel onClose={() => setPanel(null)} onChanged={() => void refresh()} onEmpty={() => setSheet({ kind: 'emptyTrash' })} say={say} />}
-      {panel === 'settings' && <SettingsPanel onClose={() => setPanel(null)} />}
+      {panel === 'trash' && <TrashPanel now={now} onClose={() => setPanel(null)} onChanged={() => void refresh()} onEmpty={() => setSheet({ kind: 'emptyTrash' })} say={say} />}
+      {panel === 'settings' && (
+        <SettingsPanel
+          onClose={() => setPanel(null)}
+          say={say}
+          beforeChange={async () => {
+            // The open note saves first: on the phone a new folder starts the app again.
+            await flush().catch(() => undefined);
+            // The saved first screen shows the old folder's notes.
+            try {
+              localStorage.removeItem('shadow.shell');
+            } catch {
+              /* nothing saved */
+            }
+          }}
+          onChanged={() => {
+            setOpen(null);
+            setFilter('');
+            setHidden(new Set());
+            setQuery('');
+            try {
+              localStorage.removeItem('shadow.shell');
+            } catch {
+              /* nothing saved */
+            }
+            void refresh();
+          }}
+        />
+      )}
       {panel === 'sync' && (
         <Suspense fallback={null}>
           <SyncPanel onClose={() => setPanel(null)} />
@@ -623,7 +698,7 @@ export default function PhoneApp() {
           New folder
         </button>
         <div className="ph-sep" />
-        <button className="ph-di" onClick={() => (setPanel('trash'), setDrawer(false))}>
+        <button className="ph-di" data-test="d-trash" onClick={() => (setPanel('trash'), setDrawer(false))}>
           <Trash2 />
           Trash
         </button>
@@ -634,7 +709,7 @@ export default function PhoneApp() {
             <small className={tone}>{syncLine}</small>
           </span>
         </button>
-        <button className="ph-di" onClick={() => (setPanel('settings'), setDrawer(false))}>
+        <button className="ph-di" data-test="d-settings" onClick={() => (setPanel('settings'), setDrawer(false))}>
           <Settings />
           Settings
         </button>
@@ -667,7 +742,7 @@ export default function PhoneApp() {
             {sheet.kind === 'emptyTrash' && (
               <>
                 <b>Empty Trash?</b>
-                <p>Everything in Trash is deleted for good.</p>
+                <p>Everything in Trash is deleted for good. This can't be undone.</p>
                 <div className="ph-row2">
                   <button className="ph-btn ghost" onClick={() => setSheet(null)}>
                     Cancel
@@ -677,8 +752,12 @@ export default function PhoneApp() {
                     onClick={() => {
                       setSheet(null);
                       void vault.emptyTrash().then(
-                        () => window.dispatchEvent(new Event('shadow-trash')),
-                        (e) => say(String(e)),
+                        () => {
+                          haptic('confirm');
+                          window.dispatchEvent(new Event('shadow-trash'));
+                          say('Trash emptied.');
+                        },
+                        (e) => say(`Couldn't empty Trash: ${String(e)}`),
                       );
                     }}
                   >
@@ -689,12 +768,6 @@ export default function PhoneApp() {
             )}
           </div>
         </>
-      )}
-
-      {searching && (
-        <Suspense fallback={null}>
-          <QuickSearch onOpen={(p) => void openNote(p)} onClose={() => setSearching(false)} />
-        </Suspense>
       )}
 
       {snack && (
@@ -930,57 +1003,98 @@ function NoteRow({
   );
 }
 
-function TrashPanel({ onClose, onChanged, onEmpty, say }: { onClose: () => void; onChanged: () => void; onEmpty: () => void; say: (t: string) => void }) {
+function TrashPanel({
+  now,
+  onClose,
+  onChanged,
+  onEmpty,
+  say,
+}: {
+  now: number;
+  onClose: () => void;
+  onChanged: () => void;
+  onEmpty: () => void;
+  say: (t: string, undo?: () => void) => void;
+}) {
   const [items, setItems] = useState<Trashed[] | null>(null);
-  const load = useCallback(() => void vault.trash().then(setItems, () => setItems([])), []);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(
+    () =>
+      void vault.trash().then(
+        (t) => {
+          setItems(t);
+          setError(null);
+        },
+        (e) => setError(String(e)),
+      ),
+    [],
+  );
   useEffect(() => {
     load();
     window.addEventListener('shadow-trash', load);
     return () => window.removeEventListener('shadow-trash', load);
   }, [load]);
+  const restore = (t: Trashed) =>
+    void vault.restore(t.id).then(
+      (to) => {
+        haptic('confirm');
+        load();
+        onChanged();
+        const where = parentOf(to);
+        // Undo sends it back to Trash.
+        say(`${t.kind === 'folder' ? 'Folder' : 'Note'} restored to ${where ? where.split('/').pop() : 'Notes'}.`, () =>
+          void vault.remove(to).then(
+            () => {
+              load();
+              onChanged();
+            },
+            (e) => say(`Couldn't undo: ${String(e)}`),
+          ),
+        );
+      },
+      (e) => say(`Couldn't restore: ${String(e)}`),
+    );
   return (
-    <div className="ph-panel" role="dialog" aria-label="Trash">
+    <div className="ph-panel" role="dialog" aria-label="Trash" data-test="trash">
       <header className="ph-ebar">
         <button className="ph-icon" aria-label="Back" onClick={onClose}>
           <ArrowLeft />
         </button>
         <span className="ph-ptitle">Trash</span>
         {!!items?.length && (
-          <button className="ph-link" onClick={onEmpty}>
-            Empty
+          <button className="ph-link" onClick={onEmpty} data-test="empty-trash">
+            Empty trash
           </button>
         )}
       </header>
-      {items && !items.length ? (
-        <div className="ph-empty">
+      {error && !items ? (
+        <div className="ph-empty" role="alert">
+          <b>Can't read Trash</b>
+          <span>{error}</span>
+          <button className="ph-btn" onClick={load}>
+            Try again
+          </button>
+        </div>
+      ) : items && !items.length ? (
+        <div className="ph-empty" data-test="trash-empty">
+          <Trash2 className="ph-big" aria-hidden />
           <b>Trash is empty</b>
           <span>Notes you delete stay here for 30 days.</span>
         </div>
       ) : (
         <div className="ph-plist">
+          {items && <p className="ph-hint">Notes here are removed for good after 30 days.</p>}
           {items?.map((t) => (
-            <div key={t.id} className="ph-trow">
+            <div key={t.id} className="ph-trow" data-original={t.original}>
               <div>
                 <b>{titleOf(t.original)}</b>
                 <small>
-                  {parentOf(t.original) || 'Notes'} · deleted {ago(t.deletedAt)}
+                  {t.kind === 'folder' ? 'Folder' : parentOf(t.original).split('/').pop() || 'Notes'} · <span className="ph-days">{daysLeft(t.deletedAt, now)}</span>
                 </small>
               </div>
-              <button
-                className="ph-icon"
-                aria-label={`Restore ${titleOf(t.original)}`}
-                onClick={() =>
-                  void vault.restore(t.id).then(
-                    () => {
-                      load();
-                      onChanged();
-                      say(`Restored “${titleOf(t.original)}”.`);
-                    },
-                    (e) => say(String(e)),
-                  )
-                }
-              >
+              <button className="ph-restore" aria-label={`Restore ${titleOf(t.original)}`} onClick={() => restore(t)}>
                 <RotateCcw />
+                Restore
               </button>
             </div>
           ))}
@@ -990,11 +1104,55 @@ function TrashPanel({ onClose, onChanged, onEmpty, say }: { onClose: () => void;
   );
 }
 
-function SettingsPanel({ onClose }: { onClose: () => void }) {
+function SettingsPanel({
+  onClose,
+  say,
+  beforeChange,
+  onChanged,
+}: {
+  onClose: () => void;
+  say: (t: string) => void;
+  beforeChange: () => Promise<void>;
+  onChanged: () => void;
+}) {
   const [where, setWhere] = useState('');
-  useEffect(() => void vault.info().then(setWhere, () => undefined), []);
+  const [theme, setTheme] = useState<ThemeChoice>(() => themeChoice());
+  const [version, setVersion] = useState('');
+  const [picking, setPicking] = useState(false);
+  const loadWhere = useCallback(() => void vault.info().then(setWhere, () => undefined), []);
+  useEffect(() => {
+    loadWhere();
+    void appVersion().then(setVersion, () => undefined);
+  }, [loadWhere]);
+  const pick = (c: ThemeChoice) => {
+    chooseTheme(c);
+    setTheme(c);
+    haptic('tick');
+  };
+  const change = async () => {
+    setPicking(true);
+    try {
+      await beforeChange();
+      const how = await vault.changeFolder();
+      if (how === 'changed') {
+        loadWhere();
+        onChanged();
+        say('Notes folder changed.');
+      } else if (how === 'same') say('That is already your notes folder.');
+      else say('Notes folder not changed.');
+    } catch (e) {
+      say(`Couldn't change the folder: ${String(e)}`);
+    } finally {
+      setPicking(false);
+    }
+  };
+  const themes: [ThemeChoice, string][] = [
+    ['system', 'System'],
+    ['light', 'Light'],
+    ['dark', 'Dark'],
+  ];
   return (
-    <div className="ph-panel" role="dialog" aria-label="Settings">
+    <div className="ph-panel" role="dialog" aria-label="Settings" data-test="settings">
       <header className="ph-ebar">
         <button className="ph-icon" aria-label="Back" onClick={onClose}>
           <ArrowLeft />
@@ -1002,11 +1160,48 @@ function SettingsPanel({ onClose }: { onClose: () => void }) {
         <span className="ph-ptitle">Settings</span>
       </header>
       <div className="ph-plist">
-        <div className="ph-trow">
-          <div>
-            <b>Notes folder</b>
-            <small>{where || '…'}</small>
+        <div className="ph-sec">Look</div>
+        <div className="ph-card">
+          <div className="ph-li">
+            <span className="tx">Theme</span>
+            <span className="ph-seg" role="radiogroup" aria-label="Theme">
+              {themes.map(([k, label]) => (
+                <button key={k} role="radio" aria-checked={theme === k} className={theme === k ? 'on' : ''} onClick={() => pick(k)}>
+                  {label}
+                </button>
+              ))}
+            </span>
           </div>
+        </div>
+        <div className="ph-sec">Notes</div>
+        <div className="ph-card">
+          <div className="ph-li">
+            <span className="tx">
+              Notes folder
+              <small data-test="folder">{where || '…'}</small>
+            </span>
+            <button className="ph-pill" onClick={() => void change()} disabled={picking} data-test="change-folder">
+              <FolderOpen />
+              {picking ? 'Opening…' : 'Change folder'}
+            </button>
+          </div>
+        </div>
+        <p className="ph-hint">Your notes stay where they are. shadow notes reads the folder you pick instead, and you can switch back any time.</p>
+        <div className="ph-sec">About</div>
+        <div className="ph-card">
+          <div className="ph-li">
+            <span className="tx">
+              Version
+              <small data-test="version">{version || '…'}</small>
+            </span>
+          </div>
+          <button className="ph-li" onClick={() => void openLink('https://shadownotes.co').catch((e) => say(String(e)))}>
+            <span className="tx">
+              shadownotes.co
+              <small>Help, source code, Windows app</small>
+            </span>
+            <ExternalLink />
+          </button>
         </div>
       </div>
     </div>

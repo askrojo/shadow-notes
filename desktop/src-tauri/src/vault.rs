@@ -63,10 +63,6 @@ impl Hit {
     pub(crate) fn found(f: shadow_core::search::Found) -> Self {
         Self { rank: u8::from(!f.in_title), path: f.path, title: f.title, snippet: f.snippet, modified: Some(f.modified) }
     }
-    /// Search order: name matches first, then by title.
-    pub(crate) fn order(&self) -> (u8, String) {
-        (self.rank, self.title.to_lowercase())
-    }
 }
 
 pub type Result<T> = std::result::Result<T, String>;

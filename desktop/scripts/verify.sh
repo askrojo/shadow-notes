@@ -521,6 +521,80 @@ m5() {
   done
 }
 
+m6() {
+  # 1. Host: the search index (plan: "cargo test covers index updates after an
+  # external change and a rename"), and the app's search through it.
+  if run cargo-test-search bash -c "cd '$desk/src-tauri' && cargo test -p shadow-core search:: && cargo test --lib store::tests::search && cargo test --lib folder::"; then
+    pass "cargo test: shadow-core search:: ($(grep -cE '^test search::.* ok$' "$out/cargo-test-search.log") tests) and the app's search through it"
+    for t in index_updates_after_an_external_change index_updates_after_a_rename a_rename_and_an_edit_at_once_is_read_again \
+             finds_titles_first_then_newest_text_matches_with_snippets survives_a_restart_and_reads_nothing_known; do
+      if grep -qE "^test search::tests::$t \.\.\. ok$" "$out/cargo-test-search.log"; then pass "  cargo: $t"
+      else fail "  cargo: $t" "did not run or did not pass"; fi
+    done
+    if grep -qE "^test store::tests::search_follows_saves_renames_and_outside_changes \.\.\. ok$" "$out/cargo-test-search.log"; then pass "  cargo: the app's search follows saves, renames and outside changes"
+    else fail "  cargo: store::tests::search_follows_saves_renames_and_outside_changes" "did not run or did not pass"; fi
+  else
+    fail "cargo test search" "see cargo-test-search.log"
+  fi
+  (cd "$desk/src-tauri" && grep -rn "std::fs" shadow-core/src --include=*.rs | grep -v storage/fs.rs) > "$out/invariant-1.log"
+  if [ -s "$out/invariant-1.log" ]; then fail "invariant 1: std::fs only in storage/fs.rs" "see invariant-1.log"
+  else pass "invariant 1: grep std::fs outside storage/fs.rs returns nothing"; fi
+
+  # 2. Playwright at the four viewports: search, restore, Empty trash, Change folder
+  # (mocked), and the theme. Phone job only.
+  if [ "$label" != phone ]; then
+    echo "Playwright: runs in the phone job"
+  elif ! (cd "$desk" && npx playwright --version > /dev/null 2>&1); then
+    skip "Playwright M6 checks" "Playwright is not installed"
+  else
+    if run playwright bash -c "cd '$desk' && CI=1 npx playwright test e2e/m6.spec.ts"; then
+      pass "Playwright M6: $(grep -oE '[0-9]+ passed' "$out/playwright.log" | tail -n 1) (4 viewports)"
+    else
+      fail "Playwright M6" "see playwright.log"
+    fi
+    for v in phone-portrait phone-landscape tablet-portrait tablet-landscape; do
+      for t in "search" "no results" "restore" "Empty trash" "Change folder" "theme"; do
+        if grep -E "✓.*\[$v\].*› $t" "$out/playwright.log" > /dev/null; then pass "  Playwright $v: $t"
+        else fail "  Playwright $v: $t" "did not run or did not pass"; fi
+      done
+    done
+  fi
+
+  echo "Device: $label"
+  if [ -z "${ANDROID_HOME:-}" ] || [ -z "${NDK_HOME:-}" ] || ! device; then
+    skip "M6 device checks" "needs the Android SDK, NDK and a device on adb"
+    return
+  fi
+  debug_build || return
+
+  # Notes in Documents/Shadow (newest first: Groceries, Client call, Book ideas,
+  # Roadmap), and Documents/Other with one note, for Change folder.
+  local now; now=$(date +%s)
+  adb shell "rm -rf /sdcard/Documents/Shadow /sdcard/Documents/Other && mkdir -p /sdcard/Documents/Shadow/Work /sdcard/Documents/Shadow/Ideas /sdcard/Documents/Shadow/Inbox /sdcard/Documents/Other && cd /sdcard/Documents/Shadow && printf -- '- [ ] Milk\n- [ ] Eggs\n' > Groceries.md && printf 'Move launch to Friday. Hero copy needs another pass.\n' > 'Work/Client call.md' && printf 'The one about quiet tools that last\n' > 'Ideas/Book ideas.md' && printf '## Q1\n\n1. Android app\n2. Sync\n' > Work/Roadmap.md && touch -d @$((now - 1800)) 'Work/Client call.md' && touch -d @$((now - 3600)) 'Ideas/Book ideas.md' && touch -d @$((now - 7200)) Work/Roadmap.md && printf 'Tomatoes, basil, marigolds\n' > '/sdcard/Documents/Other/From the PC.md'"
+
+  connected_test M6SearchTrashSettingsTest shadow-m6
+  check() { if grep -q "PASS $1" "$out/device-test.log"; then pass "  $2"; else fail "  $2" "see device-test.log and test-results/"; fi; }
+  check "home lists" "instrumented: fresh install, pick Documents/Shadow, Home lists the notes"
+  check "search finds a note by a word" "instrumented: search finds a note by a word in its text"
+  check "search finds a note another app" "instrumented: search finds a note another app just added (the index reads it)"
+  check "no results" "instrumented: no results state"
+  check "a result opens" "instrumented: a result opens its note; Back returns to the results, then Home"
+  check "restore" "instrumented: a note swiped to Trash is listed; Restore puts it back where it was"
+  check "empty trash" "instrumented: Empty trash asks first, then .trash/ is empty"
+  check "theme" "instrumented: Settings › Theme: Dark, then System"
+  check "change folder" "instrumented: Settings › Change folder: the picker, Documents/Other listed and searched, the old folder's grant let go"
+  adb shell ls -R /sdcard/Documents/Shadow /sdcard/Documents/Other > "$out/ls-folders.log" 2>&1
+  adb uninstall "$pkg" > /dev/null 2>&1
+  adb uninstall "$pkg.test" > /dev/null 2>&1
+
+  adb pull /data/local/tmp/shadow-m6/. "$out/" > /dev/null 2>&1
+  for shot in 1-search 2-no-results 3-result-open 4-trash 5-restored 6-empty-trash-ask 7-trash-empty 8-settings 9-settings-dark 10-folder-changed 11-home-other-folder; do
+    f="$out/$label-$shot.png"
+    if [ -s "$f" ] && [ "$(stat -c %s "$f")" -gt 10000 ]; then pass "screenshot: $label $shot"
+    else fail "screenshot: $label $shot" "not captured"; fi
+  done
+}
+
 finish() {
   echo >> "$results"
   echo "$M: $passed passed, $failed failed, $skipped skipped" | tee -a "$results"
@@ -536,6 +610,7 @@ for M in "$@"; do
     M3) begin M3; m3 ;;
     M4) begin M4; m4 ;;
     M5) begin M5; m5 ;;
+    M6) begin M6; m6 ;;
     *) echo "No checks written for $M yet."; exit 2 ;;
   esac
   finish || status=1

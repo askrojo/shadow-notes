@@ -499,6 +499,69 @@ fn allow_navigation(webview: &Webview<Wry>, url: &Url) -> bool {
     false
 }
 
+/// Opens the folder the person picked (its tree URI), through SafStorage: what
+/// [`folder::Later`] runs at start and after Settings › Change folder. Each folder
+/// keeps its own Home and search indexes (named by the folder), so switching back
+/// is quick and one folder's index never shows another's notes.
+#[cfg(target_os = "android")]
+fn open_picked(
+    handle: tauri::AppHandle,
+    data: PathBuf,
+    tree: String,
+) -> impl FnOnce() -> std::result::Result<Arc<dyn folder::Folder>, String> + Send + 'static {
+    use std::hash::{Hash, Hasher};
+    let label = tree.rsplit("%3A").next().map(|p| p.replace("%2F", "/")).unwrap_or_default();
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    tree.hash(&mut h);
+    let index = data.join(format!("home-index-{:016x}.json", h.finish()));
+    move || {
+        // Background priority (Android's THREAD_PRIORITY_BACKGROUND), so the window
+        // and the page's saved first screen get the CPU first; the trash purge
+        // started from here inherits it.
+        // SAFETY: setpriority on the calling thread (who = 0) only.
+        unsafe {
+            libc::setpriority(libc::PRIO_PROCESS, 0, 10);
+        }
+        let t = std::time::Instant::now();
+        let storage = settle("open the picked notes folder", || shadow_android::saf::SafStorage::new(&tree, ""))?;
+        let opened = settle("open the picked notes folder", || {
+            let handle = handle.clone();
+            store::StoreFolder::open(
+                Arc::new(storage.clone()),
+                label.clone(),
+                Some(index.clone()),
+                Box::new(move || {
+                    let _ = handle.emit("home-previews", ());
+                }),
+            )
+        })?;
+        eprintln!("shadow notes: notes folder {label} open after {} ms (on its own thread)", t.elapsed().as_millis());
+        Ok(Arc::new(opened) as Arc<dyn folder::Folder>)
+    }
+}
+
+/// Settings › Change folder on the phone: MainActivity.kt has the new folder's
+/// grant and has set SHADOW_TREE; the app now uses that folder. Returns its name.
+#[cfg(target_os = "android")]
+#[tauri::command(async)]
+fn reopen_folder(app: tauri::AppHandle, later: State<Arc<folder::Later>>) -> Result<String> {
+    use folder::Folder as _;
+    let tree = std::env::var("SHADOW_TREE").unwrap_or_default();
+    if tree.is_empty() {
+        return Err("no notes folder was picked".into());
+    }
+    let data = std::env::var_os("SHADOW_DATA").map(PathBuf::from).ok_or("no data folder")?;
+    later.reopen(open_picked(app, data, tree));
+    // Waits until the new folder is open.
+    later.home().map(|_| later.info())
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+fn reopen_folder() -> Result<String> {
+    Err("Change folder works in the Android app.".into())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -533,35 +596,11 @@ pub fn run() {
                 if tree.is_empty() {
                     return Err("no notes folder was picked".into());
                 }
-                let handle = app.handle().clone();
-                let label = tree.rsplit("%3A").next().map(|p| p.replace("%2F", "/")).unwrap_or_default();
-                let index = data.join("home-index.json");
                 // Opened on a thread of its own, so the window (and the page's saved
                 // first screen) need not wait; the page's calls wait for it instead.
-                folder::Later::open(move || {
-                    // Background priority (Android's THREAD_PRIORITY_BACKGROUND), so
-                    // the window and the page's saved first screen get the CPU first;
-                    // the trash purge started from here inherits it.
-                    // SAFETY: setpriority on the calling thread (who = 0) only.
-                    unsafe {
-                        libc::setpriority(libc::PRIO_PROCESS, 0, 10);
-                    }
-                    let t = std::time::Instant::now();
-                    let storage = settle("open the picked notes folder", || shadow_android::saf::SafStorage::new(&tree, ""))?;
-                    let opened = settle("open the picked notes folder", || {
-                        let handle = handle.clone();
-                        store::StoreFolder::open(
-                            Arc::new(storage.clone()),
-                            label.clone(),
-                            Some(index.clone()),
-                            Box::new(move || {
-                                let _ = handle.emit("home-previews", ());
-                            }),
-                        )
-                    })?;
-                    eprintln!("shadow notes: notes folder open after {} ms (on its own thread)", t.elapsed().as_millis());
-                    Ok(Arc::new(opened) as Arc<dyn folder::Folder>)
-                })
+                let later = folder::Later::open(open_picked(app.handle().clone(), data.clone(), tree));
+                app.manage(later.clone());
+                later
             };
             #[cfg(not(target_os = "android"))]
             let notes: Arc<dyn folder::Folder> = vault.clone();
@@ -642,6 +681,7 @@ pub fn run() {
             rename_entry,
             move_entry,
             search_notes,
+            reopen_folder,
             list_trash,
             restore_entry,
             delete_forever,

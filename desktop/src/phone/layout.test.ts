@@ -46,3 +46,30 @@ describe('phone Home layout', () => {
     expect(layoutItems(notes.slice(0, 3), now, false).items.filter((i) => i.kind === 'row').every((i) => i.height === ROW_H)).toBe(true);
   });
 });
+
+describe('search and Trash helpers (M6)', () => {
+  it('marks every search word, any case, merging overlaps', async () => {
+    const { highlight } = await import('./layout');
+    expect(highlight('Move Launch to Friday', 'launch')).toEqual([
+      { text: 'Move ', hit: false },
+      { text: 'Launch', hit: true },
+      { text: ' to Friday', hit: false },
+    ]);
+    expect(highlight('launchpad', 'launch pad').map((p) => p.hit)).toEqual([true]);
+    expect(highlight('abc', '')).toEqual([{ text: 'abc', hit: false }]);
+    expect(highlight('a.b', '.')).toEqual([
+      { text: 'a', hit: false },
+      { text: '.', hit: true },
+      { text: 'b', hit: false },
+    ]);
+  });
+
+  it('counts the days Trash keeps something, and the results', async () => {
+    const { daysLeft, countNotes } = await import('./layout');
+    const day = 86_400_000;
+    expect(daysLeft(now, now)).toBe('30 days left');
+    expect(daysLeft(now - 29.5 * day, now)).toBe('1 day left');
+    expect(daysLeft(now - 31 * day, now)).toBe('Goes today');
+    expect([0, 1, 3, 50].map((n) => countNotes(n))).toEqual(['0 notes', '1 note', '3 notes', '50 or more notes']);
+  });
+});

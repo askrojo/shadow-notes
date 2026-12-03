@@ -148,3 +148,36 @@ export function reportUi(state: Record<string, string | number | boolean | null>
 export function mark(name: string): void {
   post({ type: 'mark', name });
 }
+
+/** How Settings › Change folder went. */
+export type FolderPick = 'changed' | 'cancelled' | 'same';
+
+/**
+ * Opens Android's folder picker for a new notes folder (Settings › Change folder,
+ * MainActivity.kt). When the person picks another folder, the phone lets go of the
+ * old one's grant and the app opens the new one (reopen_folder in lib.rs) before
+ * this answers 'changed'.
+ */
+export function pickFolder(): Promise<FolderPick> {
+  const b = isAndroid ? bridge() : null;
+  if (!b) return Promise.reject(new Error('Change folder works in the Android app.'));
+  return new Promise<FolderPick>((resolve) => {
+    const on = (e: Event) => {
+      window.removeEventListener('shadow-folder', on);
+      const how = (e as CustomEvent<string>).detail;
+      resolve(how === 'same' || how === 'changed' ? how : 'cancelled');
+    };
+    window.addEventListener('shadow-folder', on);
+    post({ type: 'changeFolder' });
+  }).then(async (how) => {
+    if (how === 'changed') await invoke('reopen_folder');
+    return how;
+  });
+}
+
+/** The app's version (Settings › About). */
+export async function appVersion(): Promise<string> {
+  if (!('__TAURI_INTERNALS__' in window)) return String(import.meta.env.VITE_APP_VERSION ?? 'preview');
+  const { getVersion } = await import('@tauri-apps/api/app');
+  return getVersion();
+}

@@ -105,7 +105,11 @@ impl StoreFolder {
                 label,
                 write_lock: Mutex::new(()),
                 index: Mutex::new(index),
-                search_file: index_file.as_ref().map(|f| f.with_file_name("search-index.json")),
+                // Next to the Home index, named like it (home-index-<folder>.json).
+                search_file: index_file.as_ref().map(|f| {
+                    let name = f.file_name().map(|n| n.to_string_lossy().replace("home-index", "search-index")).unwrap_or_default();
+                    f.with_file_name(if name.contains("search-index") { name } else { "search-index.json".into() })
+                }),
                 index_file,
                 filling: AtomicBool::new(false),
                 listed: AtomicBool::new(false),

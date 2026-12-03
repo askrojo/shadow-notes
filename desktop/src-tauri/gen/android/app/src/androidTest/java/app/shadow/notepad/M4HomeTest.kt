@@ -163,8 +163,11 @@ class M4HomeTest {
 
         // The preview lines are read after the list is on screen; wait until the
         // index holds them all, so the cold starts verify.sh measures use it.
-        val index = File(ctx.filesDir, "home-index.json")
-        val filled = waitUntil(240_000) { index.exists() && Regex("\"m\":").findAll(index.readText()).count() >= notes }
+        // Named by the folder since M6 (home-index-<folder>.json), so each folder keeps its own.
+        fun indexFile() = ctx.filesDir.listFiles()?.firstOrNull { it.name.startsWith("home-index") && it.name.endsWith(".json") }
+            ?: File(ctx.filesDir, "home-index.json")
+        val filled = waitUntil(240_000) { indexFile().let { it.exists() && Regex("\"m\":").findAll(it.readText()).count() >= notes } }
+        val index = indexFile()
         Log.i(TAG, "index ${if (filled) "complete" else "NOT complete"}: ${if (index.exists()) index.length() else 0} bytes")
         assertTrue("the preview index was not complete after 4 minutes", filled)
         Thread.sleep(1_500)

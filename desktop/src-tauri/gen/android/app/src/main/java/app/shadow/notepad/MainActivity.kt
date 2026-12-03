@@ -7,6 +7,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.util.Log
+import androidx.activity.result.contract.ActivityResultContracts
 import android.webkit.WebView
 import app.shadow.android.FolderGrant
 import app.shadow.android.Multicast
@@ -26,6 +28,40 @@ class MainActivity : TauriActivity() {
 
     /** Shares waiting for the page to ask for them (see android.ts). */
     private val shares = ConcurrentLinkedQueue<JSONObject>()
+
+    /**
+     * Settings › Change folder (plan M6): Android's folder picker. Another folder
+     * takes the old one's place (its grant is let go, see FolderGrant.picked), gets
+     * the starter note if it is empty (as in onboarding), and the page is told; it
+     * then asks the Rust side to open the new folder (reopen_folder in lib.rs). The
+     * same folder again, or a cancelled pick, changes nothing.
+     */
+    private val changeFolder = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val picked = result.data?.data
+        val old = FolderGrant.tree(this)
+        when {
+            result.resultCode != RESULT_OK || picked == null -> tellFolder("cancelled")
+            old != null && picked == old -> tellFolder("same")
+            !FolderGrant.picked(this, picked) -> tellFolder("cancelled")
+            else -> {
+                Log.i(TAG, "notes folder changed: $old -> $picked")
+                Storage.setEnv(this)
+                Thread({
+                    try {
+                        Log.i(TAG, "starter note: ${SafNative.starter(picked.toString())}")
+                    } catch (e: Throwable) {
+                        Log.w(TAG, "starter note not added", e)
+                    }
+                    runOnUiThread { tellFolder("changed") }
+                }, "shadow-change-folder").start()
+            }
+        }
+    }
+
+    private fun tellFolder(how: String) {
+        Log.i(TAG, "change folder: $how")
+        web?.evaluateJavascript("window.dispatchEvent(new CustomEvent('shadow-folder', { detail: '$how' }))", null)
+    }
 
     /** Onboarding's "I use shadow notes on my computer": open pairing once the page asks. */
     @Volatile private var pairPending = false
@@ -119,6 +155,14 @@ class MainActivity : TauriActivity() {
             val msg = try { JSONObject(message.data ?: "") } catch (e: Exception) { JSONObject() }
             val type = msg.optString("type")
             if (shell.handle(msg)) return@addWebMessageListener
+            if (type == "changeFolder") {
+                try {
+                    changeFolder.launch(FolderGrant.pickIntent())
+                } catch (e: Exception) {
+                    tellFolder("cancelled")
+                }
+                return@addWebMessageListener
+            }
             if (type == "takeShare") {
                 val share: Any = shares.poll() ?: JSONObject.NULL
                 val pair = pairPending
@@ -196,5 +240,6 @@ class MainActivity : TauriActivity() {
     companion object {
         /** Extra from onboarding: open "Pair a device" once Home is up. */
         const val PAIR = "app.shadow.notepad.PAIR"
+        private const val TAG = "shadow-settings"
     }
 }
