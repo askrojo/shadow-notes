@@ -63,6 +63,11 @@ export function onBack(handler: () => boolean): () => void {
 }
 
 function post(message: object): void {
+  // In a browser, the same marks land on the performance timeline (for profiling).
+  if (!isAndroid && typeof performance !== 'undefined' && 'type' in message) {
+    const m = message as { type: string; name?: string };
+    if (m.type === 'mark' || m.type === 'firstRow') performance.mark(m.name ?? m.type);
+  }
   const b = isAndroid ? bridge() : null;
   b?.postMessage(JSON.stringify(message));
 }
@@ -102,10 +107,11 @@ export function haptic(kind: 'tick' | 'confirm' | 'reject' | 'long' = 'tick'): v
  * Tells the phone the first row of Home is on screen (or that Home is empty), once
  * per start, so it can log how long the cold start took (MainActivity.kt).
  */
-let firstRowSent = false;
 export function reportFirstRow(notes: number): void {
-  if (firstRowSent) return;
-  firstRowSent = true;
+  // Once per page; the saved first screen (public/shell.js) may have reported it already.
+  const w = window as unknown as { __shadowFirstRow?: boolean };
+  if (w.__shadowFirstRow) return;
+  w.__shadowFirstRow = true;
   post({ type: 'firstRow', notes });
 }
 

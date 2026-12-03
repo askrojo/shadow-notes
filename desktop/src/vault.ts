@@ -430,6 +430,7 @@ function previewVault() {
   const seed = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('seed') : null;
   if (seed === 'empty') return memoryVault({}, { folders: ['Inbox'] });
   if (seed === 'demo') return demoVault();
+  if (seed === 'many') return manyVault();
   return memoryVault({
       'Welcome.md':
         '# Welcome to shadow notes\n\nThis is a preview running in the browser. Nothing here is saved.\n\n- [x] Notes are plain `.md` files\n- [ ] Highlights land in **Inbox**\n\nOpen your coding agent in your notes folder and ask it to tidy things up.\n',
@@ -460,6 +461,19 @@ export function demoVault(now = Date.now()): ReturnType<typeof memoryVault> {
     modified: Object.fromEntries(notes.map(([p, , m]) => [p, m])),
     folders: ['Inbox', 'Work', 'Ideas', 'Personal', 'Recipes', 'Empty folder'],
   });
+}
+
+/** 2,000 notes, as the device test makes them: for timing Home in the browser. */
+export function manyVault(now = Date.now()): ReturnType<typeof memoryVault> {
+  const dirs = ['Inbox', 'Work', 'Ideas', ''];
+  const files: Record<string, string> = {};
+  const modified: Record<string, number> = {};
+  for (let i = 0; i < 2000; i++) {
+    const p = `${dirs[i % 4] ? dirs[i % 4] + '/' : ''}Note ${i}.md`;
+    files[p] = `# Note ${i}\n\nLine ${i} of a generated note, with a few words to show.\n`;
+    modified[p] = now - i * 1_800_000;
+  }
+  return memoryVault(files, { modified, folders: ['Inbox', 'Work', 'Ideas'] });
 }
 
 /** A line of a note's text for Home, like shadow-core's `home::preview` (simplified). */

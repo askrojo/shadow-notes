@@ -130,7 +130,7 @@ class WebShell(private val activity: ComponentActivity) {
             "firstRow" -> {
                 val ms = SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()
                 Last.firstRowMs = ms
-                Log.i(HOME_TAG, "first row after $ms ms (cold start, ${msg.optInt("notes")} notes)")
+                Log.i(HOME_TAG, "first row after $ms ms (cold start, ${msg.optInt("notes")} notes${if (msg.optBoolean("saved")) ", saved first screen" else ""})")
             }
             // Start-up steps of the page, timed from the process start (cold-start logs).
             "mark" -> Log.i(HOME_TAG, "mark ${msg.optString("name")} at ${SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()} ms")

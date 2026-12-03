@@ -296,12 +296,12 @@ m4() {
     skip "Playwright at four viewports" "Playwright is not installed"
   else
     if run playwright bash -c "cd '$desk' && CI=1 npx playwright test"; then
-      pass "Playwright: $(grep -oE '[0-9]+ passed' "$out/playwright.log" | tail -n 1) (4 viewports x grouping, two-pane selection, empty state, Undo, folder delete, drawer)"
+      pass "Playwright: $(grep -oE '[0-9]+ passed' "$out/playwright.log" | tail -n 1) (4 viewports x grouping, two-pane selection, empty state, Undo, folder delete, drawer, saved first screen)"
     else
       fail "Playwright at four viewports" "see playwright.log"
     fi
     for v in phone-portrait phone-landscape tablet-portrait tablet-landscape; do
-      for t in "grouping" "two-pane selection" "empty state" "Undo" "folder delete" "drawer"; do
+      for t in "grouping" "two-pane selection" "empty state" "Undo" "folder delete" "drawer" "saved first screen"; do
         if grep -E "✓.*\[$v\].*› $t" "$out/playwright.log" > /dev/null; then pass "  Playwright $v: $t"
         else fail "  Playwright $v: $t" "did not run or did not pass"; fi
       done

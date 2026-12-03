@@ -27,7 +27,6 @@ import {
   type FolderInfo,
   type Item,
 } from './layout';
-import './phone.css';
 
 const NoteEditor = lazy(() => import('../NoteEditor').then((m) => ({ default: m.NoteEditor })));
 const QuickSearch = lazy(() => import('../QuickSearch').then((m) => ({ default: m.QuickSearch })));
@@ -160,10 +159,16 @@ export default function PhoneApp() {
     if (filter && data && !folders.some((f) => f.path === filter)) setFilter('');
   }, [filter, folders, data]);
 
-  // The cold start's end: the first row (or the empty state) is on screen.
+  // The cold start's end: the first row (or the empty state) is on screen. The
+  // saved first screen (public/shell.js) goes once the live Home is drawn.
   useEffect(() => {
     if (!data) return;
-    requestAnimationFrame(() => window.setTimeout(() => reportFirstRow(data.notes.length), 0));
+    requestAnimationFrame(() =>
+      window.setTimeout(() => {
+        reportFirstRow(data.notes.length);
+        document.getElementById('shadow-shell')?.remove();
+      }, 0),
+    );
   }, [data]);
 
   // ---- Notes ----
@@ -369,6 +374,26 @@ export default function PhoneApp() {
     return () => window.clearTimeout(t);
   }, [drawer, screen, wc, open, sheet, data]);
 
+  // Keeps a copy of Home's markup for the next cold start (public/shell.js), when
+  // Home shows the top of the full list with nothing over it.
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!data || screen !== 'home' || drawer || sheet || snack || filter || open) return;
+    const t = window.setTimeout(() => {
+      const el = rootRef.current;
+      const list = el?.querySelector('[data-test=list]');
+      if (!el || !list || list.scrollTop > 0 || el.querySelector('.ph-sheet, .ph-snack, .open[data-test=drawer]')) return;
+      try {
+        const rows = el.querySelectorAll('.ph-row').length;
+        const html = el.outerHTML;
+        if (html.length < 400_000) localStorage.setItem('shadow.shell', JSON.stringify({ v: 1, w: window.innerWidth, rows, notes: data.notes.length, html }));
+      } catch {
+        /* storage full or off: the next start just waits for the app */
+      }
+    }, 1000);
+    return () => window.clearTimeout(t);
+  }, [data, screen, drawer, sheet, snack, filter, open, wc]);
+
   const tone = syncSummary(syncState)?.tone ?? 'none';
   const syncLine = syncSummary(syncState)?.text ?? 'Not paired';
 
@@ -478,7 +503,7 @@ export default function PhoneApp() {
   ) : null;
 
   return (
-    <div className={`ph mobile ph-${wc}`}>
+    <div className={`ph mobile ph-${wc}`} ref={rootRef}>
       {twoPane ? (
         <div className="ph-two">
           <section className="ph-pane-list">{home}</section>
@@ -705,7 +730,10 @@ function NoteList({
     let frame = 0;
     const on = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => setView({ top: el.scrollTop, height: el.clientHeight }));
+      // Never more than the window: while the page's styles are still arriving the
+      // list isn't a scroll box yet and is as tall as all its rows, and drawing all
+      // 2,000 of them would cost seconds on a phone.
+      frame = requestAnimationFrame(() => setView({ top: el.scrollTop, height: Math.min(el.clientHeight, window.innerHeight) }));
     };
     on();
     el.addEventListener('scroll', on, { passive: true });

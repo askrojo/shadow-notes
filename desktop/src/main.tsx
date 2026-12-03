@@ -4,6 +4,8 @@ import { createRoot } from 'react-dom/client';
 import { startShell, mark } from './android';
 import { isMobile } from './platform';
 import './styles.css';
+// In the first stylesheet, so the saved first screen (public/shell.js) is styled before any code loads.
+import './phone/phone.css';
 
 startShell();
 mark('script');

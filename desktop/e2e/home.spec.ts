@@ -189,3 +189,25 @@ test('drawer: opens only from ☰ and Back closes it first', async ({ page }) =>
   await expect(drawer).not.toHaveClass(/open/);
   expect(await page.evaluate(() => (window as unknown as { __shadowBack: () => boolean }).__shadowBack())).toBe(false);
 });
+
+test('saved first screen: a cold start shows the last Home at once, then the live one replaces it', async ({ page }) => {
+  await page.goto('/?mobile&seed=demo&shell');
+  await expect(row(page, 'Personal/Groceries.md')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => (localStorage.getItem('shadow.shell') ?? '').length)).toBeGreaterThan(1000);
+  // Hold the app's code back, so only the saved copy can be on screen.
+  await page.route(/\/(src\/main\.tsx|assets\/index-[^/]+\.js)/, (r) => r.abort());
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const shell = page.locator('#shadow-shell');
+  await expect(shell.locator('.ph-row[data-path="Personal/Groceries.md"]')).toBeVisible();
+  await page.screenshot({ path: `../out/M4/playwright-${test.info().project.name}-saved-screen.png` });
+  await page.unroute(/\/(src\/main\.tsx|assets\/index-[^/]+\.js)/);
+  await page.reload();
+  await expect(row(page, 'Personal/Groceries.md')).toBeVisible();
+  await expect(shell).toHaveCount(0);
+  // A window of another width doesn't use it.
+  const v = page.viewportSize()!;
+  await page.setViewportSize({ width: v.width + 50, height: v.height });
+  await page.route(/\/(src\/main\.tsx|assets\/index-[^/]+\.js)/, (r) => r.abort());
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(shell).toHaveCount(0);
+});
