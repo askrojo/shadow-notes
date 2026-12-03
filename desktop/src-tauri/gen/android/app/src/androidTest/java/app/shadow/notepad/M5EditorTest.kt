@@ -359,8 +359,20 @@ class M5EditorTest {
         var picked = false
         val end = System.currentTimeMillis() + 30_000
         var triedRoots = false
+        var triedList = false
+        val named = By.desc(Pattern.compile("shadow-test.*", Pattern.CASE_INSENSITIVE))
         while (!picked && System.currentTimeMillis() < end) {
-            val hit = device.findObject(file)
+            val hit = device.findObject(file) ?: device.findObject(named)
+            if (hit == null && device.hasObject(docsui) && !triedList) {
+                // A grid of pictures shows no names: switch the files app to its list.
+                val list = device.findObject(By.desc(Pattern.compile("List view", Pattern.CASE_INSENSITIVE)))
+                if (list != null) {
+                    triedList = true
+                    list.click()
+                    Thread.sleep(1_500)
+                    continue
+                }
+            }
             if (hit != null) {
                 hit.click()
                 picked = true
