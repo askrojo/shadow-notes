@@ -166,7 +166,11 @@ export default function PhoneApp() {
     requestAnimationFrame(() =>
       window.setTimeout(() => {
         reportFirstRow(data.notes.length);
-        document.getElementById('shadow-shell')?.remove();
+        const shell = document.getElementById('shadow-shell');
+        if (shell) {
+          shell.remove();
+          mark('saved first screen replaced');
+        }
       }, 0),
     );
   }, [data]);
@@ -349,12 +353,13 @@ export default function PhoneApp() {
     return () => document.removeEventListener('visibilitychange', onHide);
   }, []);
 
+  const rootRef = useRef<HTMLDivElement>(null);
   const screen = panel ?? (open && !twoPane ? 'note' : 'home');
   useEffect(() => {
     // Where ☰ and the first note are (CSS pixels in the window), so the device
     // tests can tap them.
     const at = (sel: string) => {
-      const r = document.querySelector(sel)?.getBoundingClientRect();
+      const r = rootRef.current?.querySelector(sel)?.getBoundingClientRect();
       return r && r.width ? `${Math.round(r.left + r.width / 2)},${Math.round(r.top + r.height / 2)}` : null;
     };
     const t = window.setTimeout(
@@ -376,7 +381,6 @@ export default function PhoneApp() {
 
   // Keeps a copy of Home's markup for the next cold start (public/shell.js), when
   // Home shows the top of the full list with nothing over it.
-  const rootRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!data || screen !== 'home' || drawer || sheet || snack || filter || open) return;
     const t = window.setTimeout(() => {
@@ -385,7 +389,19 @@ export default function PhoneApp() {
       if (!el || !list || list.scrollTop > 0 || el.querySelector('.ph-sheet, .ph-snack, .open[data-test=drawer]')) return;
       try {
         const rows = el.querySelectorAll('.ph-row').length;
-        const html = el.outerHTML;
+        // Style attributes as data-s: public/shell.js sets them back (the page's policy drops them in markup).
+        const copy = el.cloneNode(true) as HTMLElement;
+        for (const s of [copy, ...copy.querySelectorAll<HTMLElement>('[style]')]) {
+          const css = s.getAttribute('style');
+          if (css) {
+            s.setAttribute('data-s', css);
+            s.removeAttribute('style');
+          }
+        }
+        // Not tappable and not found by tests or the page's own queries.
+        copy.querySelectorAll('[data-test]').forEach((n) => n.removeAttribute('data-test'));
+        copy.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));
+        const html = copy.outerHTML;
         if (html.length < 400_000) localStorage.setItem('shadow.shell', JSON.stringify({ v: 1, w: window.innerWidth, rows, notes: data.notes.length, html }));
       } catch {
         /* storage full or off: the next start just waits for the app */

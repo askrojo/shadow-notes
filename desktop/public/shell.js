@@ -13,13 +13,25 @@
     var el = document.createElement('div');
     el.id = 'shadow-shell';
     el.setAttribute('aria-hidden', 'true');
-    el.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;z-index:2147483000;';
+    // Taps go through to the app underneath; the copy only shows.
+    el.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;z-index:2147483000;pointer-events:none;';
     el.innerHTML = saved.html;
+    // The page's policy drops style attributes in markup, so they were saved as
+    // data-s and are set here through the style object, which it allows.
+    var styled = el.querySelectorAll('[data-s]');
+    for (var i = 0; i < styled.length; i++) styled[i].style.cssText = styled[i].getAttribute('data-s');
     document.body.appendChild(el);
+    // Never left behind, whatever happens to the app.
+    setTimeout(function () {
+      if (!el.parentNode) return;
+      el.parentNode.removeChild(el);
+      if (b) b.postMessage(JSON.stringify({ type: 'mark', name: 'saved first screen timed out' }));
+    }, 8000);
     window.__shadowShell = true;
     if (window.performance && performance.mark) performance.mark('shell');
     // The cold start's end, as the app reports it (WebShell.kt logs it).
     var b = window.ShadowAndroid;
+    if (b) b.postMessage(JSON.stringify({ type: 'mark', name: 'saved first screen shown (' + saved.rows + ' rows)' }));
     if (saved.rows > 0 && b) {
       requestAnimationFrame(function () {
         setTimeout(function () {

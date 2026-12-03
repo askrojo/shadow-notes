@@ -196,9 +196,21 @@ test('saved first screen: a cold start shows the last Home at once, then the liv
   await expect.poll(() => page.evaluate(() => (localStorage.getItem('shadow.shell') ?? '').length)).toBeGreaterThan(1000);
   // Hold the app's code back, so only the saved copy can be on screen.
   await page.route(/\/(src\/main\.tsx|assets\/index-[^/]+\.js)/, (r) => r.abort());
+  // The app's policy on the phone: no style attributes in markup, no inline scripts.
+  await page.route(/\/\?mobile/, async (r) => {
+    const res = await r.fetch();
+    await r.fulfill({ response: res, headers: { ...res.headers(), 'content-security-policy': "script-src 'self'; style-src 'self' 'nonce-test'" } });
+  });
   await page.reload({ waitUntil: 'domcontentloaded' });
   const shell = page.locator('#shadow-shell');
-  await expect(shell.locator('.ph-row[data-path="Personal/Groceries.md"]')).toBeVisible();
+  const saved = shell.locator('.ph-row[data-path="Personal/Groceries.md"]');
+  await expect(saved).toBeVisible();
+  // Laid out where the app had it, and taps go through to the page.
+  const tops = await shell.locator('.ph-slot').evaluateAll((els) => els.map((el) => getComputedStyle(el).top));
+  expect(tops.length).toBeGreaterThan(1);
+  expect(tops.every((t) => t !== 'auto')).toBe(true);
+  expect(await shell.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe('none');
+  await page.unroute(/\/\?mobile/);
   await page.screenshot({ path: `../out/M4/playwright-${test.info().project.name}-saved-screen.png` });
   await page.unroute(/\/(src\/main\.tsx|assets\/index-[^/]+\.js)/);
   await page.reload();
