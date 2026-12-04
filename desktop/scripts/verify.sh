@@ -469,10 +469,13 @@ m5() {
     fail "always_finish_activities 1, type, Home, am kill, relaunch: the text is in the file" "Home did not show Kill check.md first (see kill.log)"
   else
     sleep 1; css_tap "$at"
-    # The note opens with the cursor in its text and the keyboard up: type there
-    # (no tap, which can land while the keyboard is still sliding up).
+    # The note opens to be read, with no keyboard (Rohit, Dec 2026): tap its text,
+    # then type once the keyboard is up.
+    at=$(ui_wait '"open":"Kill check.md"' body)
+    echo "note open (body at $at)" | tee -a "$out/kill.log"
+    sleep 1; css_tap "$at"
     at=$(ui_wait '"open":"Kill check.md".*"ime":true' body)
-    echo "note open, keyboard up (body at $at)" | tee -a "$out/kill.log"
+    echo "keyboard up (body at $at)" | tee -a "$out/kill.log"
     sleep 1
     # Typed, then Home straight away (one shell, so no pause between them).
     adb shell "input text 'Typed%sbefore%sHome' && input keyevent KEYCODE_HOME" 
