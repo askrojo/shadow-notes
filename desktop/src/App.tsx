@@ -17,7 +17,7 @@ import { isAndroid, isMobile } from './platform';
 import { MobileBar } from './MobileBar';
 import { SyncPanel } from './SyncPanel';
 import { ConflictBar } from './ConflictBar';
-import { sync, syncSummary, type SyncStatus } from './sync';
+import { sync, syncSummary, conflictMessage, type SyncStatus } from './sync';
 import { onShare, saveShare, onBack } from './android';
 
 function allNotes(entries: Entry[], out: string[] = []): string[] {
@@ -185,11 +185,14 @@ export default function App() {
     load();
     const stop = sync.onChange(load);
     const stopPaired = sync.onPaired((name) => setNotice(`Paired with ${name}. Syncing now.`));
+    const stopConflicts = sync.onConflicts((n) => setNotice(conflictMessage(n)));
+    sync.setOffset(-new Date().getTimezoneOffset()).catch(() => undefined);
     // "Synced 2 min ago" moves on.
     const t = window.setInterval(load, 30_000);
     return () => {
       stop();
       stopPaired();
+      stopConflicts();
       window.clearInterval(t);
     };
   }, []);

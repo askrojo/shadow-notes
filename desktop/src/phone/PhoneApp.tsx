@@ -13,7 +13,7 @@ import { vault, openLink, type HomeData, type HomeRow, type Trashed } from '../v
 import { onBack, onShare, onLeave, saveShare, reportFirstRow, reportUi, haptic, mark, appVersion } from '../android';
 import { chooseTheme, themeChoice, type ThemeChoice } from '../theme';
 import PhoneSearch from './Search';
-import { sync, syncSummary, type SyncStatus } from '../sync';
+import { sync, syncSummary, conflictMessage, type SyncStatus } from '../sync';
 import type { EditorHandle, SaveState } from '../NoteEditor';
 import {
   layoutItems,
@@ -356,6 +356,11 @@ export default function PhoneApp() {
     );
   };
   useEffect(() => onShare((s) => shareRef.current(s), () => setPanel('sync')), []);
+  // A sync that kept both versions of some notes says so once (plan W3).
+  useEffect(() => {
+    sync.setOffset(-new Date().getTimezoneOffset()).catch(() => undefined);
+    return sync.onConflicts((n) => say(conflictMessage(n)));
+  }, [say]);
 
   const backRef = useRef<() => boolean>(() => false);
   backRef.current = () => {
@@ -460,6 +465,21 @@ export default function PhoneApp() {
         scroll: ed?.scroll ?? null,
         text: ed?.text ?? null,
         save,
+        // Plan M8's device checks: the status dot and Sync devices.
+        syncDot: at('.ph-sync'),
+        syncTone: syncSummary(syncState)?.tone ?? 'none',
+        syncLine: syncSummary(syncState)?.text ?? null,
+        scan: panel === 'sync' ? at('.sync-main') : null,
+        typeCode: panel === 'sync' ? at('[data-test=type-code]') : null,
+        codeInput: panel === 'sync' ? at('.sync-code-input') : null,
+        askAddr: panel === 'sync' ? at('.sync-ask-addr') : null,
+        addrInput: panel === 'sync' ? at('.sync-addr-input') : null,
+        pair: panel === 'sync' ? at('[data-test=pair]') : null,
+        syncNow: panel === 'sync' ? at('.sync-now') : null,
+        joined: panel === 'sync' ? rootRef.current?.querySelector('.sync-joined')?.textContent ?? null : null,
+        problem: panel === 'sync' ? rootRef.current?.querySelector('.ext-problem')?.textContent ?? null : null,
+        peerLine: panel === 'sync' ? rootRef.current?.querySelector('.sync-peer-line')?.textContent ?? null : null,
+        offline: panel === 'sync' && !!rootRef.current?.querySelector('.sync-offline'),
       };
       const json = JSON.stringify(state);
       if (json !== last) {
@@ -474,7 +494,7 @@ export default function PhoneApp() {
     };
     t = window.setTimeout(send, 250);
     return () => window.clearTimeout(t);
-  }, [drawer, screen, wc, open, sheet, data, save, short, searching, query, panel, snack]);
+  }, [drawer, screen, wc, open, sheet, data, save, short, searching, query, panel, snack, syncState]);
 
   // Keeps a copy of Home's markup for the next cold start (public/shell.js), when
   // Home shows the top of the full list with nothing over it.

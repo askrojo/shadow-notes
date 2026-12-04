@@ -15,6 +15,9 @@ import java.util.concurrent.TimeUnit
 object SyncNative {
     /** One sync with every paired device it can reach; how many, or -1 if it couldn't run. */
     @JvmStatic external fun syncOnce(): Int
+
+    /** The phone joined (true) or left (false) Wi-Fi or a cable (see WifiWatch). */
+    @JvmStatic external fun network(on: Boolean)
 }
 
 /**
@@ -28,11 +31,19 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
         // No folder, or it went away (plan C3): nothing to sync until the app asks again.
         if (!Storage.granted(ctx)) return Result.success()
         Storage.setEnv(ctx)
+        // The storage bridge, if the app itself isn't running in this process.
+        try {
+            app.shadow.android.SafNative.start(ctx)
+        } catch (e: Throwable) {
+            android.util.Log.w("shadow-sync", "background sync: no storage bridge", e)
+            return Result.success()
+        }
         // Android drops multicast (how devices find each other) unless asked.
         try {
             Multicast(ctx, "shadow-sync-background").holding {
                 System.loadLibrary("shadow_lib")
-                SyncNative.syncOnce()
+                val n = SyncNative.syncOnce()
+                android.util.Log.i("shadow-sync", "background sync reached $n device(s)")
             }
         } catch (e: Throwable) {
             android.util.Log.w("shadow", "background sync failed", e)

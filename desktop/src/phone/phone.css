@@ -17,9 +17,9 @@
   user-select: none;
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .ph { --green: #5fc488; --green-soft: #1f3a2a; }
+  :root:not([data-theme='light']) .ph { --green: #5fc488; --green-soft: #1f3a2a; --amber: #e0b04a; --amber-soft: #3a2f17; }
 }
-:root[data-theme='dark'] .ph { --green: #5fc488; --green-soft: #1f3a2a; }
+:root[data-theme='dark'] .ph { --green: #5fc488; --green-soft: #1f3a2a; --amber: #e0b04a; --amber-soft: #3a2f17; }
 html.android body { background: var(--bg); }
 .ph svg { width: 22px; height: 22px; flex: none; }
 .ph button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
@@ -45,8 +45,11 @@ html.android body { background: var(--bg); }
 .ph-sync i { width: 9px; height: 9px; border-radius: 5px; background: var(--muted); }
 .ph-sync.ok { background: var(--green-soft) !important; }
 .ph-sync.ok i { background: var(--green); }
-.ph-sync.busy i { background: var(--changed); }
-.ph-sync.warn i { background: var(--accent); }
+.ph-sync.busy i { background: var(--changed); animation: pulse 1s ease-in-out infinite; }
+.ph-sync.stale { background: var(--amber-soft, #f7ecd2) !important; }
+.ph-sync.stale i { background: var(--amber, #d39b1d); }
+.ph-sync.error { background: var(--danger-bg) !important; }
+.ph-sync.error i { background: var(--accent); }
 .ph-sync.none i { background: transparent; border: 1.5px solid var(--muted); }
 .ph-chips { display: flex; padding: 0 16px 8px; overflow-x: auto; scrollbar-width: none; }
 .ph-chips::-webkit-scrollbar { display: none; }

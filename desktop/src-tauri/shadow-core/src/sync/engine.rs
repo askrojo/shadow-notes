@@ -1,30 +1,26 @@
-//! Wi-Fi sync: the notes folder kept the same on the person's own devices, copied
-//! directly between them over the local network. No server and no account.
+//! The sync engine: pairing, finding paired devices, and syncing with them.
 //!
-//! Devices pair once (a QR code or a short code shown on one, entered on the
-//! other), find each other on the network with mDNS, and talk over an encrypted
-//! Noise connection that only paired devices can open. Each pair remembers what
-//! both had after their last sync, so it can tell who changed what: one-sided
-//! changes are copied across, deletes go to the trash on the other side, and a
-//! note changed on both is merged line by line or, if the same lines changed,
-//! kept twice ("Plan (conflict, Pixel 8).md") for the person to choose.
+//! Devices pair once (a QR code, or a short code typed on the other device), find
+//! each other on the network with mDNS (or at the address they were last reached
+//! at, or the one in the QR code), and talk over an encrypted Noise connection only
+//! paired devices can open. Each pair remembers what both had after their last
+//! sync, so it can tell who changed what: one-sided changes are copied across,
+//! renames are renamed, deletes go to the trash on the other side, and a note
+//! changed on both is merged line by line or, if the same lines changed, kept twice
+//! ("Plan (conflict · Pixel 7a · 2026-12-02 10.24).md") for the person to choose.
 
-pub mod files;
-pub mod merge;
-pub mod plan;
-pub mod store;
-pub mod wire;
-
-use crate::vault::Vault;
-use files::HashCache;
-use plan::{Action, Hashes};
+use super::files::{self, Folder, HashCache};
+use super::merge;
+use super::plan::{self, Action, Hashes, Moves, Side};
+use super::state::{hex, id_of, unhex, Peer, Private, Settings, Store};
+use super::wire::{self, Channel};
+use crate::time::Stamp;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use store::{hex, id_of, unhex, Peer, Settings, Store};
-use wire::Channel;
 
 pub type Result<T> = std::result::Result<T, String>;
 
@@ -38,6 +34,10 @@ const INTERVAL: Duration = Duration::from_secs(60);
 const PAIRING_TIME: Duration = Duration::from_secs(10 * 60);
 /// Wrong codes allowed before pairing stops, so a code can't be guessed.
 const PAIRING_TRIES: u32 = 5;
+
+/// The AGENTS.md and CLAUDE.md every new folder starts with on the computer.
+pub const AGENTS_MD: &str = include_str!("../../../templates/AGENTS.md");
+pub const CLAUDE_MD: &str = include_str!("../../../templates/CLAUDE.md");
 
 /// The engine running in this process, for Android's background sync.
 static RUNNING: OnceLock<Arc<Engine>> = OnceLock::new();
@@ -56,7 +56,12 @@ enum Req {
     /// Followed by the file's bytes.
     Put { path: String, expect: Option<String>, hash: String },
     Trash { path: String, expect: String },
-    Finish { base: Hashes },
+    Rename { from: String, to: String, expect: String },
+    Finish {
+        base: Hashes,
+        #[serde(default)]
+        conflicts: usize,
+    },
     Bye,
 }
 
@@ -64,7 +69,15 @@ enum Req {
 #[serde(tag = "t", rename_all = "camelCase")]
 enum Resp {
     Hello { name: String, port: u16 },
-    Manifest { files: Hashes },
+    Manifest {
+        files: Hashes,
+        #[serde(default)]
+        moves: Moves,
+        #[serde(default)]
+        tombs: Hashes,
+        #[serde(default)]
+        revived: Hashes,
+    },
     /// Followed by the file's bytes.
     Blob,
     Missing,
@@ -84,6 +97,8 @@ pub struct Status {
     pub name: String,
     pub background: bool,
     pub listening: bool,
+    /// On a network sync can use (Wi-Fi or a cable; the phone tells the engine).
+    pub network: bool,
     pub pairing: Option<PairingInfo>,
     pub peers: Vec<PeerStatus>,
 }
@@ -95,6 +110,10 @@ pub struct PairingInfo {
     pub code: String,
     /// The QR code to scan, as an SVG data: URL.
     pub qr: String,
+    /// What the QR code says (the code, this device's addresses and fingerprint).
+    pub text: String,
+    /// This device's addresses, for typing in when the other can't find it.
+    pub addrs: Vec<String>,
     /// Seconds left.
     pub expires_in: u64,
 }
@@ -108,6 +127,8 @@ pub struct PeerStatus {
     pub syncing: bool,
     pub last_sync: Option<u64>,
     pub error: Option<String>,
+    /// The last try couldn't reach it at any address, or find it on the network.
+    pub unreachable: bool,
 }
 
 /// How a sync with one device went.
@@ -115,13 +136,25 @@ pub struct PeerStatus {
 pub struct Report {
     pub received: usize,
     pub sent: usize,
+    pub renamed: usize,
     pub merged: usize,
     pub conflicts: usize,
+}
+
+/// What a pairing QR code says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PairTarget {
+    pub code: String,
+    pub addrs: Vec<String>,
+    /// The other device's fingerprint (its id): pairing fails if the device that
+    /// answers has another key.
+    pub fingerprint: Option<String>,
 }
 
 #[derive(Default)]
 struct Live {
     online: bool,
+    unreachable: bool,
     error: Option<String>,
     /// Addresses mDNS reported just now.
     seen: Vec<SocketAddr>,
@@ -144,12 +177,32 @@ pub enum Event {
     Changed,
     /// Paired with a new device, by name.
     Paired(String),
+    /// A sync kept both versions of this many notes (plan W3's one-time message).
+    Conflicts(usize),
 }
 
-type Notify = Box<dyn Fn(Event) + Send + Sync>;
+pub type Notify = Box<dyn Fn(Event) + Send + Sync>;
+
+/// How an engine reaches the network.
+#[derive(Clone, Debug)]
+pub struct Options {
+    /// The port to listen on (another one if taken).
+    pub port: u16,
+    /// Find devices with mDNS and announce this one. Off in tests (loopback only).
+    pub mdns: bool,
+    /// False for Android's background job, which only reaches out: the app (when it
+    /// runs) is the one that answers.
+    pub listens: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self { port: PORT, mdns: true, listens: true }
+    }
+}
 
 pub struct Engine {
-    vault: Arc<Vault>,
+    folder: Mutex<Option<Folder>>,
     store: Store,
     private: Vec<u8>,
     public: Vec<u8>,
@@ -164,9 +217,10 @@ pub struct Engine {
     mdns: Mutex<Option<mdns_sd::ServiceDaemon>>,
     /// Pairing hosts mDNS has seen, for "Enter a code".
     hosts: Mutex<Vec<SocketAddr>>,
-    /// False for Android's background job, which only reaches out: the app (when it
-    /// runs) is the one that answers.
-    listens: bool,
+    options: Options,
+    network: AtomicBool,
+    /// The person's UTC offset in minutes, for the time in a conflict copy's name.
+    offset_min: AtomicI32,
     wake: (Mutex<Wake>, Condvar),
     notify: Notify,
 }
@@ -186,7 +240,8 @@ fn default_name() -> String {
     }
 }
 
-/// A fresh pairing code: 8 characters a person can read out and type.
+/// A fresh pairing code: 8 characters a person can read out and type. It is the
+/// one-time token of plan W8: it works once, for ten minutes.
 fn new_code() -> String {
     const ALPHABET: &[u8] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
     let mut raw = [0u8; 8];
@@ -226,19 +281,31 @@ fn qr_data_url(text: &str) -> String {
     format!("data:image/svg+xml;base64,{}", base64::engine::general_purpose::STANDARD.encode(svg))
 }
 
-/// Reads "shadownotes:pair?c=K7Q4M2XP&a=192.168.1.5:47821,10.0.0.4:47821" from a QR code.
-pub fn parse_pairing(text: &str) -> Option<(String, Vec<String>)> {
+/// Reads "shadownotes:pair?c=K7Q4M2XP&a=192.168.1.5:47821,10.0.0.4:47821&f=1a2b..." from a QR code.
+pub fn parse_pairing(text: &str) -> Option<PairTarget> {
     let rest = text.trim().strip_prefix("shadownotes:pair?")?;
     let mut code = None;
     let mut addrs = Vec::new();
+    let mut fingerprint = None;
     for pair in rest.split('&') {
         match pair.split_once('=') {
             Some(("c", c)) => code = Some(c.to_string()),
             Some(("a", a)) => addrs = a.split(',').filter(|s| !s.is_empty()).map(str::to_string).collect(),
+            Some(("f", f)) if !f.is_empty() => fingerprint = Some(f.to_ascii_lowercase()),
             _ => {}
         }
     }
-    Some((code?, addrs))
+    Some(PairTarget { code: code?, addrs, fingerprint })
+}
+
+/// An address as a person types it: "192.168.1.5" gets the usual port.
+pub fn with_port(addr: &str) -> String {
+    let a = addr.trim();
+    if a.parse::<SocketAddr>().is_ok() || a.rsplit_once(':').is_some_and(|(_, p)| p.parse::<u16>().is_ok()) {
+        a.to_string()
+    } else {
+        format!("{a}:{PORT}")
+    }
 }
 
 fn connect(addr: &str) -> Option<(TcpStream, SocketAddr)> {
@@ -247,11 +314,18 @@ fn connect(addr: &str) -> Option<(TcpStream, SocketAddr)> {
     Some((stream, sock))
 }
 
+/// "2026-12-02 10.24": the time in a conflict copy's name.
+fn conflict_time(ms: i64, offset_min: i32) -> String {
+    let (y, m, d, h, min) = Stamp { ms, offset_min }.local();
+    format!("{y:04}-{m:02}-{d:02} {h:02}.{min:02}")
+}
+
 impl Engine {
-    /// Sets up sync for the notes folder in `vault`, remembering things in `dir`.
-    /// Nothing listens on the network until a device is paired or pairing starts.
-    pub fn new(vault: Arc<Vault>, dir: impl Into<std::path::PathBuf>, notify: Notify) -> Result<Arc<Self>> {
-        let store = Store::open(dir)?;
+    /// Sets up sync, remembering things in `private`. It has no notes folder until
+    /// [`Engine::set_folder`], and nothing listens on the network until a device is
+    /// paired or pairing starts.
+    pub fn new(private: Box<dyn Private>, options: Options, notify: Notify) -> Result<Arc<Self>> {
+        let store = Store::open(private);
         let identity = store.identity()?;
         let private = unhex(&identity.private).ok_or("bad key")?;
         let public = unhex(&identity.public).ok_or("bad key")?;
@@ -259,8 +333,8 @@ impl Engine {
         if settings.name.trim().is_empty() {
             settings.name = default_name();
         }
-        let engine = Arc::new(Self {
-            vault,
+        Ok(Arc::new(Self {
+            folder: Mutex::default(),
             peers: Mutex::new(store.peers()),
             store,
             id: id_of(&public),
@@ -274,11 +348,31 @@ impl Engine {
             port: Mutex::default(),
             mdns: Mutex::default(),
             hosts: Mutex::default(),
-            listens: true,
+            options,
+            network: AtomicBool::new(true),
+            offset_min: AtomicI32::new(0),
             wake: (Mutex::default(), Condvar::new()),
             notify,
-        });
-        Ok(engine)
+        }))
+    }
+
+    /// The notes folder to sync (None: none yet, or it went away). Changing it
+    /// syncs soon.
+    pub fn set_folder(&self, folder: Option<Folder>) {
+        if let Some(f) = &folder {
+            match self.store.use_folder(&f.key) {
+                Ok(true) => eprintln!("shadow notes: another notes folder: sync starts afresh with it"),
+                Ok(false) => {}
+                Err(e) => eprintln!("shadow notes: sync can't note the notes folder: {e}"),
+            }
+        }
+        self.cache.clear();
+        *self.folder.lock().unwrap() = folder;
+        self.poke();
+    }
+
+    fn folder(&self) -> Result<Folder> {
+        self.folder.lock().unwrap().clone().ok_or_else(|| "no notes folder yet".to_string())
     }
 
     /// Starts the background work: listening and syncing (if any device is paired).
@@ -292,9 +386,12 @@ impl Engine {
     }
 
     /// The engine running in this process, if the app started one.
-    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
     pub fn running() -> Option<Arc<Engine>> {
         RUNNING.get().cloned()
+    }
+
+    pub fn id(&self) -> &str {
+        &self.id
     }
 
     pub fn name(&self) -> String {
@@ -309,6 +406,37 @@ impl Engine {
         self.settings.lock().unwrap().background && self.has_peers()
     }
 
+    /// The port it listens on, once it does.
+    pub fn port(&self) -> Option<u16> {
+        *self.port.lock().unwrap()
+    }
+
+    /// Whether the device is on a network sync can use. The phone tells the engine
+    /// when Wi-Fi comes and goes; without it there is nothing to try, and the
+    /// status says so.
+    pub fn set_network(&self, on: bool) {
+        if self.network.swap(on, Ordering::SeqCst) != on {
+            self.changed();
+            if on {
+                self.poke();
+            }
+        }
+    }
+
+    pub fn set_offset(&self, minutes: i32) {
+        self.offset_min.store(minutes, Ordering::Relaxed);
+    }
+
+    /// The app renamed or moved `from` to `to` (a folder if `is_dir`): written down so
+    /// the other devices rename it too, even if it was edited as well (plan C4).
+    pub fn renamed(&self, from: &str, to: &str, is_dir: bool) {
+        let (from, to) = if is_dir { (format!("{from}/"), format!("{to}/")) } else { (from.to_string(), to.to_string()) };
+        if let Err(e) = self.store.add_move(&from, &to, now_ms()) {
+            eprintln!("shadow notes: sync can't note a rename: {e}");
+        }
+        self.poke();
+    }
+
     /// Asks for a sync soon (something changed, or the person asked).
     pub fn poke(&self) {
         let (lock, cv) = &self.wake;
@@ -316,7 +444,6 @@ impl Engine {
         cv.notify_all();
     }
 
-    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
     pub fn stop(&self) {
         let (lock, cv) = &self.wake;
         lock.lock().unwrap().stop = true;
@@ -330,6 +457,10 @@ impl Engine {
         (self.notify)(Event::Changed);
     }
 
+    fn pairing_text(&self, code: &str, addrs: &[String]) -> String {
+        format!("shadownotes:pair?c={}&a={}&f={}", wire::normalize_code(code), addrs.join(","), self.id)
+    }
+
     pub fn status(&self) -> Status {
         let peers = self.peers.lock().unwrap().clone();
         let live = self.live.lock().unwrap();
@@ -339,14 +470,15 @@ impl Engine {
         let port = *self.port.lock().unwrap();
         let pairing = pairing.as_ref().filter(|p| p.until > Instant::now()).map(|p| {
             let addrs = port.map(local_addrs).unwrap_or_default();
-            let text = format!("shadownotes:pair?c={}&a={}", wire::normalize_code(&p.code), addrs.join(","));
-            PairingInfo { code: p.code.clone(), qr: qr_data_url(&text), expires_in: p.until.saturating_duration_since(Instant::now()).as_secs() }
+            let text = self.pairing_text(&p.code, &addrs);
+            PairingInfo { code: p.code.clone(), qr: qr_data_url(&text), text, addrs, expires_in: p.until.saturating_duration_since(Instant::now()).as_secs() }
         });
         Status {
             id: self.id.clone(),
             name: settings.name,
             background: settings.background,
             listening: port.is_some(),
+            network: self.network.load(Ordering::SeqCst),
             pairing,
             peers: peers
                 .iter()
@@ -359,6 +491,7 @@ impl Engine {
                         syncing: busy.contains(&p.id),
                         last_sync: p.last_sync,
                         error: l.and_then(|l| l.error.clone()),
+                        unreachable: l.is_some_and(|l| l.unreachable),
                     }
                 })
                 .collect(),
@@ -411,7 +544,7 @@ impl Engine {
         if port.is_some() {
             return true;
         }
-        let listener = TcpListener::bind(("0.0.0.0", PORT)).or_else(|_| TcpListener::bind(("0.0.0.0", 0)));
+        let listener = TcpListener::bind(("0.0.0.0", self.options.port)).or_else(|_| TcpListener::bind(("0.0.0.0", 0)));
         let listener = match listener {
             Ok(l) => l,
             Err(e) => {
@@ -434,10 +567,10 @@ impl Engine {
         true
     }
 
-    /// Looks for the other devices on the network (mDNS), once.
+    /// Looks for the other devices on the network (mDNS), once. On Android the
+    /// Kotlin side holds a multicast lock meanwhile (plan W8).
     fn browse(self: &Arc<Self>) {
-        // Tests talk over loopback only.
-        if cfg!(test) || self.mdns.lock().unwrap().is_some() {
+        if !self.options.mdns || self.mdns.lock().unwrap().is_some() {
             return;
         }
         match mdns_sd::ServiceDaemon::new() {
@@ -548,9 +681,10 @@ impl Engine {
         }
     }
 
-    /// Pairs with the device showing `code`, at `addrs` (from its QR code) or found
-    /// on the network. Returns the other device's name.
-    pub fn pair_join(self: &Arc<Self>, code: &str, addrs: &[String]) -> Result<String> {
+    /// Pairs with the device showing `code`: at `addrs` (from its QR code, or typed
+    /// in), else as found on the network. With a `fingerprint` (from the QR code)
+    /// only that device will do. Returns the other device's name.
+    pub fn pair_join(self: &Arc<Self>, code: &str, addrs: &[String], fingerprint: Option<&str>) -> Result<String> {
         let code = wire::normalize_code(code);
         if code.len() != 8 {
             return Err("the code has 8 letters and numbers, like K7Q4-M2XP".into());
@@ -560,13 +694,13 @@ impl Engine {
         let deadline = Instant::now() + Duration::from_secs(8);
         let mut last_error = None;
         loop {
-            let mut candidates: Vec<String> = addrs.to_vec();
+            let mut candidates: Vec<String> = addrs.iter().map(|a| with_port(a)).collect();
             candidates.extend(self.hosts.lock().unwrap().iter().map(|a| a.to_string()));
             for addr in candidates {
                 if !tried.insert(addr.clone()) {
                     continue;
                 }
-                match self.pair_with(&addr, &code) {
+                match self.pair_with(&addr, &code, fingerprint) {
                     Ok(name) => return Ok(name),
                     Err(e) => last_error = Some(e),
                 }
@@ -581,16 +715,22 @@ impl Engine {
         }))
     }
 
-    fn pair_with(self: &Arc<Self>, addr: &str, code: &str) -> Result<String> {
-        let (stream, sock) = connect(addr).ok_or_else(|| format!("couldn't reach {addr}"))?;
+    fn pair_with(self: &Arc<Self>, addr: &str, code: &str, fingerprint: Option<&str>) -> Result<String> {
+        let (stream, sock) = connect(addr).ok_or_else(|| format!("couldn't reach {addr}. Check you're on the same Wi-Fi"))?;
         let mut ch = Channel::connect(stream, &self.private, Some(code))?;
         if ch.remote_key == self.public {
             return Err("that's this device".into());
         }
+        // The QR code named the device: a different key means a different device.
+        if let Some(f) = fingerprint {
+            if id_of(&ch.remote_key) != f {
+                return Err("that isn't the device that showed the code".into());
+            }
+        }
         let Resp::Hello { name, port } = ch.recv().map_err(|_| "the code didn't match".to_string())? else {
             return Err("unexpected answer".into());
         };
-        let my_port = self.port.lock().unwrap().unwrap_or(PORT);
+        let my_port = self.port.lock().unwrap().unwrap_or(self.options.port);
         ch.send(&Req::Hello { name: self.name(), port: my_port })?;
         let Resp::Ok = ch.recv()? else { return Err("pairing was refused".into()) };
         let peer_addr = SocketAddr::new(sock.ip(), port).to_string();
@@ -635,8 +775,15 @@ impl Engine {
                 if result.is_err() {
                     self.busy.lock().unwrap().remove(&peer.id);
                 }
-                if let Err(e) = result {
-                    eprintln!("shadow notes: sync with {} stopped: {e}", peer.name);
+                match result {
+                    Ok(()) => {
+                        let mut live = self.live.lock().unwrap();
+                        let l = live.entry(peer.id.clone()).or_default();
+                        l.online = true;
+                        l.unreachable = false;
+                        l.error = None;
+                    }
+                    Err(e) => eprintln!("shadow notes: sync with {} stopped: {e}", peer.name),
                 }
                 self.changed();
             }
@@ -669,7 +816,7 @@ impl Engine {
                 return;
             }
         };
-        let my_port = self.port.lock().unwrap().unwrap_or(PORT);
+        let my_port = self.port.lock().unwrap().unwrap_or(self.options.port);
         let done = (|| -> Result<String> {
             ch.send(&Resp::Hello { name: self.name(), port: my_port })?;
             let Req::Hello { name, port } = ch.recv()? else { return Err("unexpected message".into()) };
@@ -725,10 +872,14 @@ impl Engine {
     /// Syncs with every paired device it can reach. Returns how many it reached.
     pub fn sync_all(self: &Arc<Self>) -> usize {
         let peers = self.peers.lock().unwrap().clone();
-        if peers.is_empty() {
+        if peers.is_empty() || self.folder.lock().unwrap().is_none() {
             return 0;
         }
-        if self.listens {
+        // No Wi-Fi: nothing to try (the status shows it).
+        if !self.network.load(Ordering::SeqCst) {
+            return 0;
+        }
+        if self.options.listens {
             self.ensure_network();
         }
         let mut reached = 0;
@@ -759,7 +910,7 @@ impl Engine {
             return Ok(None);
         }
         self.changed();
-        let result = self.sync_inner(peer);
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.sync_inner(peer))).unwrap_or_else(|_| Err("sync stopped unexpectedly".into()));
         self.busy.lock().unwrap().remove(&peer.id);
         {
             let mut live = self.live.lock().unwrap();
@@ -767,41 +918,73 @@ impl Engine {
             match &result {
                 Ok(_) => {
                     l.online = true;
+                    l.unreachable = false;
                     l.error = None;
                 }
                 Err(e) if e == "unreachable" => {
                     l.online = false;
+                    l.unreachable = true;
                     l.error = None;
                 }
                 Err(e) => l.error = Some(e.clone()),
+            }
+        }
+        if let Ok(Some(r)) = &result {
+            if r.conflicts > 0 {
+                (self.notify)(Event::Conflicts(r.conflicts));
             }
         }
         self.changed();
         result
     }
 
+    /// Opens a channel to `peer`: where mDNS saw it, where it was last reached. If
+    /// none answers, looks on the network once more before giving up (plan W8).
     fn open_channel(&self, peer: &Peer) -> Result<(Channel, String)> {
         let key = unhex(&peer.key).ok_or("bad key")?;
-        let mut addrs: Vec<String> = self.live.lock().unwrap().get(&peer.id).map(|l| l.seen.iter().map(|a| a.to_string()).collect()).unwrap_or_default();
-        for a in &peer.addrs {
-            if !addrs.contains(a) {
-                addrs.push(a.clone());
+        let mut tried = HashSet::new();
+        let has_mdns = self.mdns.lock().unwrap().is_some();
+        let deadline = Instant::now() + Duration::from_secs(if has_mdns { 4 } else { 0 });
+        loop {
+            let mut addrs: Vec<String> = self.live.lock().unwrap().get(&peer.id).map(|l| l.seen.iter().map(|a| a.to_string()).collect()).unwrap_or_default();
+            for a in &peer.addrs {
+                if !addrs.contains(a) {
+                    addrs.push(a.clone());
+                }
             }
-        }
-        for addr in addrs {
-            let Some((stream, _)) = connect(&addr) else { continue };
-            let Ok(ch) = Channel::connect(stream, &self.private, None) else { continue };
-            if ch.remote_key != key {
-                continue;
+            for addr in addrs {
+                if !tried.insert(addr.clone()) {
+                    continue;
+                }
+                let Some((stream, _)) = connect(&addr) else { continue };
+                let Ok(ch) = Channel::connect(stream, &self.private, None) else { continue };
+                if ch.remote_key != key {
+                    continue;
+                }
+                return Ok((ch, addr));
             }
-            return Ok((ch, addr));
+            if Instant::now() >= deadline {
+                return Err("unreachable".into());
+            }
+            std::thread::sleep(Duration::from_millis(500));
         }
-        Err("unreachable".into())
+    }
+
+    /// What this device tells the other about itself for a sync with `peer`: its
+    /// files, its renames, its deletes (noting any new ones first) and what it
+    /// brought back from the trash.
+    fn sides(&self, folder: &Folder, peer: &str) -> Result<Mine> {
+        let files = files::manifest(folder, &self.cache)?;
+        let base = self.store.base(peer);
+        let gone: Hashes = base.iter().filter(|(p, _)| !files.contains_key(*p)).map(|(p, h)| (p.clone(), h.clone())).collect();
+        self.store.update_tombs(&gone, &files, now_ms())?;
+        Ok(Mine { files, moves: self.store.moves(), tombs: self.store.tomb_hashes(), revived: self.store.revived_paths() })
     }
 
     fn sync_inner(&self, peer: &Peer) -> Result<Option<Report>> {
+        let folder = self.folder()?;
         let (mut ch, addr) = self.open_channel(peer)?;
-        let my_port = self.port.lock().unwrap().unwrap_or(PORT);
+        let my_port = self.port.lock().unwrap().unwrap_or(self.options.port);
         ch.send(&Req::Hello { name: self.name(), port: my_port })?;
         let name = match ch.recv()? {
             Resp::Hello { name, .. } => name,
@@ -811,127 +994,175 @@ impl Engine {
         self.remember(&peer.id, Some(&name), Some(&addr), None);
 
         ch.send(&Req::Manifest)?;
-        let Resp::Manifest { files: there } = ch.recv()? else { return Err("unexpected answer".into()) };
-        let here = files::manifest(&self.vault, &self.cache)?;
+        let Resp::Manifest { files: there, moves: their_moves, tombs: their_tombs, revived: their_revived } = ch.recv()? else { return Err("unexpected answer".into()) };
+        let mine = self.sides(&folder, &peer.id)?;
+        let here = mine.files.clone();
         let base = self.store.base(&peer.id);
+        let (actions, base2) = plan::plan_with_base(
+            Side { files: &mine.files, moves: &mine.moves, tombs: &mine.tombs, revived: &mine.revived },
+            Side { files: &there, moves: &their_moves, tombs: &their_tombs, revived: &their_revived },
+            &base,
+        );
+        // Both sides as they are after the renames, as the content actions see them.
+        let (mut here2, mut there2) = (here.clone(), there.clone());
         let mut report = Report::default();
         let mut next = Hashes::new();
+        let mut skip = HashSet::new();
         let keep_old = |next: &mut Hashes, p: &str| {
-            if let Some(h) = base.get(p) {
+            if let Some(h) = base2.get(p) {
                 next.insert(p.to_string(), h.clone());
             }
         };
+        let now = now_ms() as i64;
+        let when = conflict_time(now, self.offset_min.load(Ordering::Relaxed));
         let taken = |p: &str| here.contains_key(p) || there.contains_key(p);
-        for action in plan::plan(&here, &there, &base) {
+        for action in actions {
             let p = action.path().to_string();
-            let (l, r) = (here.get(&p), there.get(&p));
-            match action {
-                Action::Same(_) => {
-                    next.insert(p, l.unwrap().clone());
+            if skip.contains(&p) {
+                if let Some(h) = base.get(&p) {
+                    next.insert(p, h.clone());
                 }
-                Action::Pull(_) => {
-                    let r = r.unwrap();
-                    match self.fetch(&mut ch, &p, r)? {
-                        Some(bytes) if files::write(&self.vault, &p, &bytes, l.map(String::as_str))? => {
+                continue;
+            }
+            let (l, r) = (here2.get(&p).cloned(), there2.get(&p).cloned());
+            // One file that fails (a name this device can't hold, a full disk) is
+            // left for the next sync; the others go on.
+            let outcome = (|| -> Result<()> {
+                match &action {
+                    Action::RenameThere { from, to } => {
+                        let expect = there2.get(from).cloned().unwrap_or_default();
+                        ch.send(&Req::Rename { from: from.clone(), to: to.clone(), expect })?;
+                        if matches!(ch.recv()?, Resp::Ok) {
+                            report.renamed += 1;
+                            if let Some(h) = there2.remove(from) {
+                                there2.insert(to.clone(), h);
+                            }
+                        } else {
+                            skip.insert(to.clone());
+                            keep_old(&mut next, from);
+                        }
+                    }
+                    Action::RenameHere { from, to } => {
+                        let expect = here2.get(from).cloned().unwrap_or_default();
+                        if file(files::rename(&folder, from, to, &expect))? {
+                            report.renamed += 1;
+                            let _ = self.store.add_move(from, to, now as u64);
+                            if let Some(h) = here2.remove(from) {
+                                here2.insert(to.clone(), h);
+                            }
+                        } else {
+                            skip.insert(to.clone());
+                            keep_old(&mut next, from);
+                        }
+                    }
+                    Action::Same(_) => {
+                        next.insert(p.clone(), l.clone().unwrap_or_default());
+                    }
+                    Action::Pull(_) => {
+                        let r = r.clone().unwrap_or_default();
+                        match self.fetch(&mut ch, &p, &r)? {
+                            Some(bytes) if file(files::write(&folder, &p, &bytes, l.as_deref()))? => {
+                                report.received += 1;
+                                next.insert(p.clone(), r);
+                            }
+                            _ => keep_old(&mut next, &p),
+                        }
+                    }
+                    Action::Push(_) => {
+                        let l = l.clone().unwrap_or_default();
+                        match file(files::read(&folder, &p, &l))? {
+                            Some(bytes) if self.put(&mut ch, &p, r.clone(), &bytes)? => {
+                                report.sent += 1;
+                                next.insert(p.clone(), l);
+                            }
+                            _ => keep_old(&mut next, &p),
+                        }
+                    }
+                    Action::TrashHere(_) => {
+                        let l = l.clone().unwrap_or_default();
+                        if file(files::trash(&folder, &p, &l, now))? {
                             report.received += 1;
-                            next.insert(p, r.clone());
+                            let _ = self.store.update_tombs(&[(p.clone(), l)].into_iter().collect(), &Hashes::new(), now as u64);
+                        } else {
+                            keep_old(&mut next, &p);
                         }
-                        _ => keep_old(&mut next, &p),
+                    }
+                    Action::TrashThere(_) => {
+                        ch.send(&Req::Trash { path: p.clone(), expect: r.clone().unwrap_or_default() })?;
+                        match ch.recv()? {
+                            Resp::Ok => report.sent += 1,
+                            _ => keep_old(&mut next, &p),
+                        }
+                    }
+                    Action::Both(_) => {
+                        let (l, r) = (l.clone().unwrap_or_default(), r.clone().unwrap_or_default());
+                        let Some(theirs) = self.fetch(&mut ch, &p, &r)? else {
+                            keep_old(&mut next, &p);
+                            return Ok(());
+                        };
+                        let Some(mine) = file(files::read(&folder, &p, &l))? else {
+                            keep_old(&mut next, &p);
+                            return Ok(());
+                        };
+                        let both = Both { p: &p, l: &l, r: &r, mine: &mine, theirs: &theirs, base: base2.get(&p), their_name: &name, when: &when };
+                        match self.resolve_both(&folder, &mut ch, both, &taken)? {
+                            Resolved::Merged(h) => {
+                                report.merged += 1;
+                                next.insert(p.clone(), h);
+                            }
+                            Resolved::Took(h) => {
+                                report.received += 1;
+                                next.insert(p.clone(), h);
+                            }
+                            Resolved::Gave(h) => {
+                                report.sent += 1;
+                                next.insert(p.clone(), h);
+                            }
+                            Resolved::Both { copy, copy_hash, kept } => {
+                                report.conflicts += 1;
+                                next.insert(p.clone(), kept);
+                                next.insert(copy, copy_hash);
+                            }
+                            Resolved::Later => keep_old(&mut next, &p),
+                        }
                     }
                 }
-                Action::Push(_) => {
-                    let l = l.unwrap();
-                    match files::read(&self.vault, &p, l)? {
-                        Some(bytes) if self.put(&mut ch, &p, r.cloned(), &bytes)? => {
-                            report.sent += 1;
-                            next.insert(p, l.clone());
-                        }
-                        _ => keep_old(&mut next, &p),
-                    }
+                Ok(())
+            })();
+            if let Err(e) = outcome {
+                // A broken connection ends the sync; anything else skips one file.
+                if ch_broken(&e) {
+                    return Err(e);
                 }
-                Action::TrashHere(_) => {
-                    if !files::trash(&self.vault, &p, l.unwrap())? {
-                        keep_old(&mut next, &p);
-                    } else {
-                        report.received += 1;
-                    }
-                }
-                Action::TrashThere(_) => {
-                    ch.send(&Req::Trash { path: p.clone(), expect: r.unwrap().clone() })?;
-                    match ch.recv()? {
-                        Resp::Ok => report.sent += 1,
-                        _ => keep_old(&mut next, &p),
-                    }
-                }
-                Action::Both(_) => {
-                    let (l, r) = (l.unwrap(), r.unwrap());
-                    let Some(theirs) = self.fetch(&mut ch, &p, r)? else {
-                        keep_old(&mut next, &p);
-                        continue;
-                    };
-                    let Some(mine) = files::read(&self.vault, &p, l)? else {
-                        keep_old(&mut next, &p);
-                        continue;
-                    };
-                    match self.resolve_both(&mut ch, &p, l, r, &mine, &theirs, base.get(&p), &name, &taken)? {
-                        Resolved::Merged(h) => {
-                            report.merged += 1;
-                            next.insert(p, h);
-                        }
-                        Resolved::Took(h) => {
-                            report.received += 1;
-                            next.insert(p, h);
-                        }
-                        Resolved::Gave(h) => {
-                            report.sent += 1;
-                            next.insert(p, h);
-                        }
-                        Resolved::Both { copy, copy_hash, kept } => {
-                            report.conflicts += 1;
-                            next.insert(p, kept);
-                            next.insert(copy, copy_hash);
-                        }
-                        Resolved::Later => keep_old(&mut next, &p),
-                    }
-                }
+                eprintln!("shadow notes: sync left {p} for next time: {e}");
+                keep_old(&mut next, &p);
             }
         }
-        ch.send(&Req::Finish { base: next.clone() })?;
+        ch.send(&Req::Finish { base: next.clone(), conflicts: report.conflicts })?;
         let Resp::Ok = ch.recv()? else { return Err("the other device didn't finish".into()) };
         // Wait for the other side to let go, so a sync straight after this one isn't turned away as busy.
         if ch.send(&Req::Bye).is_ok() {
             let _ = ch.recv::<Resp>();
         }
-        self.save_base(&peer.id, &next);
+        self.save_base(&folder, &peer.id, &next);
         self.remember(&peer.id, None, None, Some(now_ms()));
         Ok(Some(report))
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn resolve_both(
-        &self,
-        ch: &mut Channel,
-        p: &str,
-        l: &str,
-        r: &str,
-        mine: &[u8],
-        theirs: &[u8],
-        base: Option<&String>,
-        their_name: &str,
-        taken: &dyn Fn(&str) -> bool,
-    ) -> Result<Resolved> {
+    fn resolve_both(&self, folder: &Folder, ch: &mut Channel, b: Both, taken: &dyn Fn(&str) -> bool) -> Result<Resolved> {
+        let Both { p, l, r, mine, theirs, base, their_name, when } = b;
         if files::is_note(p) {
             if let (Ok(m), Ok(t)) = (std::str::from_utf8(mine), std::str::from_utf8(theirs)) {
                 // The AGENTS.md and CLAUDE.md every new folder starts with give way to
                 // the ones the person (or an agent) wrote.
                 if base.is_none() {
                     let template = match p {
-                        "AGENTS.md" => Some(crate::vault::AGENTS_MD),
-                        "CLAUDE.md" => Some(crate::vault::CLAUDE_MD),
+                        "AGENTS.md" => Some(AGENTS_MD),
+                        "CLAUDE.md" => Some(CLAUDE_MD),
                         _ => None,
                     };
                     if template == Some(m) {
-                        return Ok(if files::write(&self.vault, p, theirs, Some(l))? { Resolved::Took(r.to_string()) } else { Resolved::Later });
+                        return Ok(if file(files::write(folder, p, theirs, Some(l)))? { Resolved::Took(r.to_string()) } else { Resolved::Later });
                     }
                     if template == Some(t) {
                         return Ok(if self.put(ch, p, Some(r.to_string()), mine)? { Resolved::Gave(l.to_string()) } else { Resolved::Later });
@@ -940,7 +1171,7 @@ impl Engine {
                 let base_text = base.and_then(|h| self.store.object(h)).unwrap_or_default();
                 if let Some(merged) = merge::merge3(&base_text, m, t) {
                     let h = files::hash(merged.as_bytes());
-                    if !files::write(&self.vault, p, merged.as_bytes(), Some(l))? {
+                    if !file(files::write(folder, p, merged.as_bytes(), Some(l)))? {
                         return Ok(Resolved::Later);
                     }
                     if !self.put(ch, p, Some(r.to_string()), merged.as_bytes())? {
@@ -952,9 +1183,18 @@ impl Engine {
                 }
             }
         }
+        // Never a conflict copy of a conflict copy (plan W3): this device's version
+        // wins, and the other's goes to the trash there, where it can be restored.
+        if plan::is_conflict_copy(p) {
+            ch.send(&Req::Trash { path: p.to_string(), expect: r.to_string() })?;
+            if !matches!(ch.recv()?, Resp::Ok) {
+                return Ok(Resolved::Later);
+            }
+            return Ok(if self.put(ch, p, None, mine)? { Resolved::Gave(l.to_string()) } else { Resolved::Later });
+        }
         // Both kept: the other device's version next to this one, on both devices.
-        let copy = plan::conflict_name(p, their_name, taken);
-        if !files::write(&self.vault, &copy, theirs, None)? {
+        let copy = plan::conflict_name(p, their_name, when, taken);
+        if !file(files::write(folder, &copy, theirs, None))? {
             return Ok(Resolved::Later);
         }
         self.put(ch, &copy, None, theirs)?;
@@ -984,21 +1224,29 @@ impl Engine {
     /// Answers another device's sync, one request at a time.
     fn serve(&self, ch: &mut Channel, peer: &Peer) -> Result<()> {
         let addr = ch.peer_addr();
+        let folder = self.folder();
+        let now = || now_ms() as i64;
         loop {
             let req: Req = ch.recv()?;
             match req {
                 Req::Hello { name, port } => {
                     let addr = addr.map(|a| SocketAddr::new(a.ip(), port).to_string());
                     self.remember(&peer.id, Some(&name), addr.as_deref(), None);
-                    let my_port = self.port.lock().unwrap().unwrap_or(PORT);
+                    let my_port = self.port.lock().unwrap().unwrap_or(self.options.port);
+                    // No notes folder (the phone app before its folder opened): try later.
+                    if folder.is_err() {
+                        ch.send(&Resp::Busy)?;
+                        self.busy.lock().unwrap().remove(&peer.id);
+                        return Ok(());
+                    }
                     ch.send(&Resp::Hello { name: self.name(), port: my_port })?;
                 }
                 Req::Manifest => {
-                    let files = files::manifest(&self.vault, &self.cache)?;
-                    ch.send(&Resp::Manifest { files })?;
+                    let m = self.sides(folder.as_ref().map_err(|e| e.clone())?, &peer.id)?;
+                    ch.send(&Resp::Manifest { files: m.files, moves: m.moves, tombs: m.tombs, revived: m.revived })?;
                 }
-                Req::Get { path, hash } => match files::read(&self.vault, &path, &hash) {
-                    Ok(Some(bytes)) => {
+                Req::Get { path, hash } => match folder.as_ref().map(|f| files::read(f, &path, &hash)) {
+                    Ok(Ok(Some(bytes))) => {
                         ch.send(&Resp::Blob)?;
                         ch.send_bytes(&bytes)?;
                     }
@@ -1006,17 +1254,32 @@ impl Engine {
                 },
                 Req::Put { path, expect, hash } => {
                     let bytes = ch.recv_bytes()?;
-                    let ok = files::hash(&bytes) == hash && files::write(&self.vault, &path, &bytes, expect.as_deref()).unwrap_or(false);
+                    let ok = files::hash(&bytes) == hash && folder.as_ref().is_ok_and(|f| files::write(f, &path, &bytes, expect.as_deref()).unwrap_or(false));
                     ch.send(&if ok { Resp::Ok } else { Resp::Stale })?;
                 }
                 Req::Trash { path, expect } => {
-                    let ok = files::trash(&self.vault, &path, &expect).unwrap_or(false);
+                    let ok = folder.as_ref().is_ok_and(|f| files::trash(f, &path, &expect, now()).unwrap_or(false));
+                    if ok {
+                        let _ = self.store.update_tombs(&[(path, expect)].into_iter().collect(), &Hashes::new(), now() as u64);
+                    }
                     ch.send(&if ok { Resp::Ok } else { Resp::Stale })?;
                 }
-                Req::Finish { base } => {
-                    self.save_base(&peer.id, &base);
+                Req::Rename { from, to, expect } => {
+                    let ok = folder.as_ref().is_ok_and(|f| files::rename(f, &from, &to, &expect).unwrap_or(false));
+                    if ok {
+                        let _ = self.store.add_move(&from, &to, now() as u64);
+                    }
+                    ch.send(&if ok { Resp::Ok } else { Resp::Stale })?;
+                }
+                Req::Finish { base, conflicts } => {
+                    if let Ok(f) = &folder {
+                        self.save_base(f, &peer.id, &base);
+                    }
                     self.remember(&peer.id, None, None, Some(now_ms()));
                     ch.send(&Resp::Ok)?;
+                    if conflicts > 0 {
+                        (self.notify)(Event::Conflicts(conflicts));
+                    }
                 }
                 Req::Bye => {
                     // Free before answering: the other device may start its next sync at once.
@@ -1029,10 +1292,10 @@ impl Engine {
     }
 
     /// Saves what both devices have now, with the text of each note for merging later.
-    fn save_base(&self, peer: &str, base: &Hashes) {
+    fn save_base(&self, folder: &Folder, peer: &str, base: &Hashes) {
         for (p, h) in base {
             if files::is_note(p) && !self.store.has_object(h) {
-                if let Ok(Some(bytes)) = files::read(&self.vault, p, h) {
+                if let Ok(Some(bytes)) = files::read(folder, p, h) {
                     if let Ok(text) = String::from_utf8(bytes) {
                         let _ = self.store.put_object(h, &text);
                     }
@@ -1064,10 +1327,41 @@ impl Engine {
         }
     }
 
-    #[cfg(test)]
-    fn port(&self) -> u16 {
-        self.port.lock().unwrap().unwrap()
+    /// The paired devices, as remembered.
+    pub fn peers(&self) -> Vec<Peer> {
+        self.peers.lock().unwrap().clone()
     }
+}
+
+/// Marks an error as one with a file here (not the connection): the sync goes on
+/// without that file.
+fn file<T>(r: Result<T>) -> Result<T> {
+    r.map_err(|e| format!("{FILE_ERROR}{e}"))
+}
+
+const FILE_ERROR: &str = "file: ";
+
+/// Errors from the connection itself, after which nothing more can be said.
+fn ch_broken(e: &str) -> bool {
+    !e.starts_with(FILE_ERROR)
+}
+
+struct Mine {
+    files: Hashes,
+    moves: Moves,
+    tombs: Hashes,
+    revived: Hashes,
+}
+
+struct Both<'a> {
+    p: &'a str,
+    l: &'a str,
+    r: &'a str,
+    mine: &'a [u8],
+    theirs: &'a [u8],
+    base: Option<&'a String>,
+    their_name: &'a str,
+    when: &'a str,
 }
 
 enum Resolved {
@@ -1079,22 +1373,22 @@ enum Resolved {
     Later,
 }
 
-/// One sync with every paired device, for Android's background job. Uses the
-/// running app's engine when there is one, else starts one just for this.
-#[cfg_attr(not(target_os = "android"), allow(dead_code))]
-pub fn sync_once(vault_root: std::path::PathBuf, data_dir: std::path::PathBuf) -> Result<usize> {
+/// One sync with every paired device, for Android's background job (about every
+/// 15 minutes on Wi-Fi). Uses the running app's engine when there is one, else
+/// starts one just for this, which doesn't listen.
+pub fn sync_once(folder: Folder, private: Box<dyn Private>) -> Result<usize> {
     if let Some(e) = Engine::running() {
         return Ok(e.sync_all());
     }
-    let vault = Arc::new(Vault::open(vault_root)?);
-    let mut engine = Engine::new(vault, data_dir, Box::new(|_| {}))?;
+    let engine = Engine::new(private, Options { listens: false, ..Options::default() }, Box::new(|_| {}))?;
     // Nothing paired, or the person turned background sync off.
     if !engine.keeps_running() {
         return Ok(0);
     }
-    if let Some(e) = Arc::get_mut(&mut engine) {
-        e.listens = false;
+    if engine.store.use_folder(&folder.key).unwrap_or(false) {
+        eprintln!("shadow notes: another notes folder: sync starts afresh with it");
     }
+    *engine.folder.lock().unwrap() = Some(folder);
     engine.browse();
     // Give mDNS a moment to find the other devices; remembered addresses are tried anyway.
     std::thread::sleep(Duration::from_secs(3));
@@ -1102,6 +1396,3 @@ pub fn sync_once(vault_root: std::path::PathBuf, data_dir: std::path::PathBuf) -
     engine.stop();
     Ok(n)
 }
-
-#[cfg(test)]
-mod tests;

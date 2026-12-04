@@ -8,7 +8,7 @@ use serde::Serialize;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const INBOX: &str = "Inbox";
@@ -77,7 +77,7 @@ pub struct Vault {
     real_root: Option<PathBuf>,
     /// Held while the app writes a note, so its check for changes made on disk
     /// and its own write happen as one step.
-    write_lock: Mutex<()>,
+    write_lock: Arc<Mutex<()>>,
 }
 
 /// What happened when the app tried to save a note.
@@ -103,18 +103,16 @@ impl Vault {
             }
         }
         let real_root = root.canonicalize().ok();
-        Ok(Self { root, real_root, write_lock: Mutex::new(()) })
+        Ok(Self { root, real_root, write_lock: Arc::default() })
     }
 
     pub fn root(&self) -> &Path {
         &self.root
     }
 
-    /// Runs `f` while holding the lock the app's own saves take, so sync's check of
-    /// a file and its write happen as one step next to the editor's.
-    pub fn locked<T>(&self, f: impl FnOnce() -> T) -> T {
-        let _guard = self.write_lock.lock().unwrap_or_else(|e| e.into_inner());
-        f()
+    /// The lock the app's own saves take, for sync (shadow-core `sync::Folder`).
+    pub fn lock_handle(&self) -> Arc<Mutex<()>> {
+        self.write_lock.clone()
     }
 
     /// Turns a vault-relative path into an absolute one, refusing anything that

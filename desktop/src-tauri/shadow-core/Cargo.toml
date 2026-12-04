@@ -12,6 +12,22 @@ name = "shadow_core"
 # The Home index, kept in app-private storage between launches.
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Wi-Fi sync between the person's own devices: encrypted (Noise), found on the
+# local network (mDNS), paired with a code shown as a QR code.
+snow = "0.10"
+mdns-sd = "0.22"
+qrcode = { version = "0.15", default-features = false, features = ["svg"] }
+blake2 = "0.10"
+getrandom = "0.3"
+gethostname = "1"
+if-addrs = "0.15"
+base64 = "0.22"
+
+[[bin]]
+# A computer to sync with, for the Android checks: a notes folder and a pairing
+# code, no window. cargo run -p shadow-core --bin peer -- --dir /tmp/peer
+name = "peer"
+path = "src/bin/peer.rs"
 
 [dev-dependencies]
 tempfile = "3"
