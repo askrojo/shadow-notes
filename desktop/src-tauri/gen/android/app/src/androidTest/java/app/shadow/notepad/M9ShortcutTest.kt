@@ -294,7 +294,7 @@ class M9ShortcutTest {
         Log.i(TAG, "PASS launcher: the app is in the app list")
 
         // Long-press: New note and Search.
-        longPress(icon)
+        openMenu(icon)
         val search = waitFor("Search in the shortcut menu", By.text("Search").pkg(launcherPkg()), By.text("Search notes").pkg(launcherPkg()), timeout = 10_000)
         waitFor("New note in the shortcut menu", By.text("New note"), timeout = 5_000)
         Thread.sleep(800)
@@ -310,7 +310,7 @@ class M9ShortcutTest {
         device.pressHome()
         Thread.sleep(1_500)
         val before = notes()
-        longPress(findInAppList())
+        openMenu(findInAppList())
         waitFor("New note in the shortcut menu", By.text("New note"), timeout = 10_000).click()
         expectNewNote(before, "New note from the launcher")
         Thread.sleep(1_000)
@@ -337,28 +337,42 @@ class M9ShortcutTest {
      * Holds a finger on the icon for about a second and a half. UiObject2.longClick lifts too
      * soon for the Pixel launcher's shortcut menu on Android 16.
      */
-    private fun longPress(o: UiObject2) {
+    /**
+     * Long-presses the icon until the shortcut menu (New note) shows: UiObject2's long click
+     * first, then a finger held for about a second and a half.
+     */
+    private fun openMenu(o: UiObject2) {
         val c = o.visibleCenter
+        o.longClick()
+        if (device.wait(Until.hasObject(By.text("New note")), 3_000)) return
+        Log.i(TAG, "  long click showed no menu; holding longer")
+        device.pressBack()
+        Thread.sleep(800)
         device.swipe(c.x, c.y, c.x + 1, c.y + 1, 300)
-        Thread.sleep(500)
     }
 
-    /** The app's icon in the launcher's app list (swipe up from Home, scroll if need be). */
+    /**
+     * The app's icon in the launcher's app list: swipe up from Home, scroll if need be. Not
+     * the one on Home's bottom row: the Pixel launcher puts predicted apps there, and those
+     * have no shortcut menu. In the list, the lowest match (the predictions row is on top).
+     */
     private fun findInAppList(): UiObject2 {
         val pkg = launcherPkg()
         val me = By.text("shadow notes").pkg(pkg)
         Log.i(TAG, "  launcher: $pkg")
-        device.findObject(me)?.let { return it }
         val w = device.displayWidth
         val h = device.displayHeight
-        device.swipe(w / 2, (h * 0.85).toInt(), w / 2, (h * 0.2).toInt(), 20)
+        device.pressHome()
+        Thread.sleep(1_000)
+        device.swipe(w / 2, (h * 0.7).toInt(), w / 2, (h * 0.15).toInt(), 20)
         Thread.sleep(1_500)
-        device.findObject(me)?.let { return it }
+        fun lowest(): UiObject2? = device.findObjects(me).maxByOrNull { it.visibleCenter.y }
+        lowest()?.let { return it }
         // Down the list, a page at a time.
         repeat(6) {
             device.findObject(By.scrollable(true).pkg(pkg))?.scroll(Direction.DOWN, 0.8f)
             Thread.sleep(700)
-            device.findObject(me)?.let { return it }
+            lowest()?.let { return it }
         }
         shot("missing-app-in-launcher")
         fail("shadow notes is not in the launcher's app list (launcher ${launcherPkg()}, UiDevice says ${device.launcherPackageName})")
