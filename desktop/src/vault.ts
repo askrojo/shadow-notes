@@ -476,6 +476,7 @@ function previewVault() {
   if (seed === 'empty') return memoryVault({}, { folders: ['Inbox'] });
   if (seed === 'demo') return demoVault();
   if (seed === 'many') return manyVault();
+  if (seed === 'folders') return foldersVault();
   return memoryVault({
       'Welcome.md':
         '# Welcome to shadow notes\n\nThis is a preview running in the browser. Nothing here is saved.\n\n- [x] Notes are plain `.md` files\n- [ ] Highlights land in **Inbox**\n\nOpen your coding agent in your notes folder and ask it to tidy things up.\n',
@@ -506,6 +507,19 @@ export function demoVault(now = Date.now()): ReturnType<typeof memoryVault> {
     modified: Object.fromEntries(notes.map(([p, , m]) => [p, m])),
     folders: ['Inbox', 'Work', 'Ideas', 'Personal', 'Recipes', 'Empty folder'],
   });
+}
+
+/** The demo notes and 20 folders more (Rohit's many-folders case), some of them empty. */
+export function foldersVault(now = Date.now()): ReturnType<typeof memoryVault> {
+  const names = ['Admin', 'Books', 'Clients', 'Courses', 'Design', 'Finance', 'Fitness', 'Garden', 'Health', 'Home', 'Journal', 'Learning', 'Meetings', 'Movies', 'Music', 'Projects', 'Quotes', 'Research', 'Travel', 'Writing'];
+  const files: Record<string, string> = { 'Inbox/Podcast to try.md': 'Recommended by Sam\n' };
+  const modified: Record<string, number> = { 'Inbox/Podcast to try.md': now - 3_600_000 };
+  names.forEach((n, i) => {
+    if (i % 3 === 2) return; // every third folder is empty
+    files[`${n}/Note in ${n}.md`] = `Something about ${n.toLowerCase()}\n`;
+    modified[`${n}/Note in ${n}.md`] = now - (i + 1) * 7_200_000;
+  });
+  return memoryVault(files, { modified, folders: ['Inbox', ...names] });
 }
 
 /** 2,000 notes, as the device test makes them: for timing Home in the browser. */

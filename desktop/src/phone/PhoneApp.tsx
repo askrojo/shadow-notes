@@ -8,7 +8,7 @@
 // it never clears the note in the right pane.
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ExternalLink, Folder, FolderOpen, FolderPlus, Inbox, Menu, NotebookText, Plus, RefreshCw, RotateCcw, Settings, Trash2 } from 'lucide-react';
+import { ArrowLeft, ChevronRight, ExternalLink, Folder, FolderOpen, FolderPlus, Folders, Inbox, Menu, NotebookText, Plus, RefreshCw, RotateCcw, Search as SearchIcon, Settings, Trash2 } from 'lucide-react';
 import { vault, openLink, type HomeData, type HomeRow, type Trashed } from '../vault';
 import { onBack, onShare, onLeave, saveShare, reportFirstRow, reportUi, haptic, mark, appVersion } from '../android';
 import { chooseTheme, themeChoice, type ThemeChoice } from '../theme';
@@ -23,6 +23,10 @@ import {
   daysLeft,
   titleOf,
   topFolders,
+  recentFolders,
+  matchFolders,
+  CHIP_FOLDERS,
+  DRAWER_FOLDERS,
   visibleItems,
   widthClass,
   isInbox,
@@ -36,7 +40,7 @@ const SyncPanel = lazy(() => import('../SyncPanel').then((m) => ({ default: m.Sy
 type Open = { path: string; focus: 'title' | 'body'; session: number };
 type Snack = { id: number; text: string; undo?: () => void };
 type Sheet = { kind: 'newFolder' } | { kind: 'deleteFolder'; folder: FolderInfo } | { kind: 'emptyTrash' };
-type Panel = 'trash' | 'settings' | 'sync';
+type Panel = 'trash' | 'settings' | 'sync' | 'folders';
 
 function useWindowSize(): { width: number; height: number } {
   const [size, setSize] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
@@ -162,7 +166,36 @@ export default function PhoneApp() {
   }, [refresh]);
 
   const notes = useMemo(() => (data ? data.notes.filter((n) => !hidden.has(n.path) && ![...hidden].some((h) => n.path.startsWith(h + '/'))) : []), [data, hidden]);
+  /** When each folder was last picked in the app (path -> ms): with its newest note, what makes it recent. */
+  const [picks, setPicks] = useState<Record<string, number>>(readPicks);
+  /** Shows a folder's notes (or all, ''), and remembers it was used. */
+  const pickFolder = (path: string) => {
+    setFilter(path);
+    if (!path) return;
+    setPicks((p) => {
+      const next = { ...p, [path]: Date.now() };
+      try {
+        localStorage.setItem(PICKS_KEY, JSON.stringify(next));
+      } catch {
+        /* not kept: the folder is still shown now */
+      }
+      return next;
+    });
+  };
   const folders = useMemo(() => (data ? topFolders(notes, data.folders.filter((f) => !hidden.has(f) && ![...hidden].some((h) => f.startsWith(h + '/')))) : []), [data, notes, hidden]);
+  const inboxes = folders.filter((f) => isInbox(f.path));
+  const others = folders.filter((f) => !isInbox(f.path));
+  const chipsRef = useRef<HTMLDivElement>(null);
+  // The chip of the folder on screen is scrolled into sight (one picked from All folders can be the last).
+  useEffect(() => {
+    const on = chipsRef.current?.querySelector<HTMLElement>('.ph-chip.on');
+    if (on && chipsRef.current) {
+      const box = chipsRef.current;
+      if (on.offsetLeft < box.scrollLeft || on.offsetLeft + on.offsetWidth > box.scrollLeft + box.clientWidth) box.scrollLeft = on.offsetLeft - 16;
+    }
+  }, [filter, data]);
+  const chipFolders = useMemo(() => recentFolders(folders, picks, CHIP_FOLDERS, filter), [folders, picks, filter]);
+  const drawerFolders = useMemo(() => recentFolders(folders, picks, DRAWER_FOLDERS, filter), [folders, picks, filter]);
   const shown = useMemo(() => notesIn(notes, filter), [notes, filter]);
   const allPaths = useMemo(() => notes.map((n) => n.path), [notes]);
   useEffect(() => {
@@ -331,8 +364,9 @@ export default function PhoneApp() {
     try {
       const path = await vault.createFolder('', name.trim() || 'New folder');
       await refresh();
-      setFilter(path);
+      pickFolder(path);
       setDrawer(false);
+      setPanel((p) => (p === 'folders' ? null : p));
     } catch (e) {
       say(`Couldn't make the folder: ${String(e)}`);
     }
@@ -576,21 +610,28 @@ export default function PhoneApp() {
             <i />
           </button>
         </div>
-        <div className="ph-chips" role="tablist" aria-label="Folders">
+        <div className="ph-chips" role="tablist" aria-label="Folders" ref={chipsRef}>
+          {/* First, where it is always in sight: the chips after it can run off the screen. */}
+          {others.length > chipFolders.length && (
+            <button className="ph-chip ph-chip-more" onClick={() => setPanel('folders')} aria-label="All folders" title="All folders" data-test="all-folders-chip">
+              <Folders />
+            </button>
+          )}
           <button role="tab" aria-selected={!filter} className={`ph-chip${!filter ? ' on' : ''}`} onClick={() => setFilter('')}>
             All
           </button>
-          {folders.map((f) => (
+          {[...inboxes, ...chipFolders].map((f) => (
             <button
               key={f.path}
               role="tab"
               aria-selected={filter === f.path}
               className={`ph-chip${filter === f.path ? ' on' : ''}`}
-              onClick={() => setFilter(filter === f.path ? '' : f.path)}
+              onClick={() => pickFolder(filter === f.path ? '' : f.path)}
             >
               {isInbox(f.path) && f.count ? `${f.name} · ${f.count}` : f.name}
             </button>
           ))}
+
         </div>
       </div>
       {error && !data ? (
@@ -730,6 +771,17 @@ export default function PhoneApp() {
           }}
         />
       )}
+      {panel === 'folders' && (
+        <FoldersPanel
+          inboxes={inboxes}
+          others={others}
+          filter={filter}
+          onClose={() => setPanel(null)}
+          onPick={(p) => (pickFolder(p), setPanel(null))}
+          onNew={() => setSheet({ kind: 'newFolder' })}
+          onDelete={(f) => setSheet({ kind: 'deleteFolder', folder: f })}
+        />
+      )}
       {panel === 'sync' && (
         <Suspense fallback={null}>
           <SyncPanel onClose={() => setPanel(null)} />
@@ -747,17 +799,28 @@ export default function PhoneApp() {
           All notes
           <span className="n">{notesIn(notes, '').length}</span>
         </button>
-        {folders.filter((f) => isInbox(f.path)).map((f) => (
-          <FolderItem key={f.path} f={f} on={filter === f.path} icon={<Inbox />} onPick={() => (setFilter(f.path), setDrawer(false))} onDelete={() => setSheet({ kind: 'deleteFolder', folder: f })} />
+        {inboxes.map((f) => (
+          <FolderItem key={f.path} f={f} on={filter === f.path} icon={<Inbox />} onPick={() => (pickFolder(f.path), setDrawer(false))} onDelete={() => setSheet({ kind: 'deleteFolder', folder: f })} />
         ))}
-        <div className="ph-dsub">Folders</div>
-        {folders.filter((f) => !isInbox(f.path)).map((f) => (
-          <FolderItem key={f.path} f={f} on={filter === f.path} icon={<Folder />} onPick={() => (setFilter(f.path), setDrawer(false))} onDelete={() => setSheet({ kind: 'deleteFolder', folder: f })} />
+        <div className="ph-dsub">{others.length > drawerFolders.length ? 'Recent folders' : 'Folders'}</div>
+        {drawerFolders.map((f) => (
+          <FolderItem key={f.path} f={f} on={filter === f.path} icon={<Folder />} onPick={() => (pickFolder(f.path), setDrawer(false))} onDelete={() => setSheet({ kind: 'deleteFolder', folder: f })} />
         ))}
-        <button className="ph-di muted" onClick={() => setSheet({ kind: 'newFolder' })}>
-          <FolderPlus />
-          New folder
-        </button>
+        {others.length > drawerFolders.length ? (
+          <button className="ph-di" onClick={() => (setPanel('folders'), setDrawer(false))} data-test="d-all-folders">
+            <Folders />
+            All folders
+            <span className="n">
+              {others.length}
+              <ChevronRight />
+            </span>
+          </button>
+        ) : (
+          <button className="ph-di muted" onClick={() => setSheet({ kind: 'newFolder' })}>
+            <FolderPlus />
+            New folder
+          </button>
+        )}
         <div className="ph-sep" />
         <button className="ph-di" data-test="d-trash" onClick={() => (setPanel('trash'), setDrawer(false))}>
           <Trash2 />
@@ -886,6 +949,74 @@ function FolderItem({ f, on, icon, onPick, onDelete }: { f: FolderInfo; on: bool
       {f.name}
       <span className="n">{f.count}</span>
     </button>
+  );
+}
+
+const PICKS_KEY = 'shadow.folderPicks';
+function readPicks(): Record<string, number> {
+  try {
+    const v = JSON.parse(localStorage.getItem(PICKS_KEY) ?? '{}');
+    return v && typeof v === 'object' ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Every folder, A to Z with Inbox first, to pick from or search (Rohit's pick for many folders). */
+function FoldersPanel({
+  inboxes,
+  others,
+  filter,
+  onClose,
+  onPick,
+  onNew,
+  onDelete,
+}: {
+  inboxes: FolderInfo[];
+  others: FolderInfo[];
+  filter: string;
+  onClose: () => void;
+  onPick: (path: string) => void;
+  onNew: () => void;
+  onDelete: (f: FolderInfo) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const shown = matchFolders([...inboxes, ...others], query);
+  return (
+    <div className="ph-panel" role="dialog" aria-label="All folders" data-test="folders">
+      <header className="ph-ebar">
+        <button className="ph-icon" aria-label="Back" onClick={onClose}>
+          <ArrowLeft />
+        </button>
+        <span className="ph-ptitle">All folders</span>
+        <button className="ph-link" onClick={onNew} data-test="folders-new">
+          New folder
+        </button>
+      </header>
+      <div className="ph-search ph-fsearch">
+        <SearchIcon className="ph-fsearch-icon" />
+        <input
+          className="ph-sinput"
+          type="search"
+          placeholder={`Search ${inboxes.length + others.length} folders`}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          aria-label="Search folders"
+          enterKeyHint="search"
+        />
+      </div>
+      <div className="ph-plist ph-flist">
+        {shown.length ? (
+          shown.map((f) => <FolderItem key={f.path} f={f} on={filter === f.path} icon={isInbox(f.path) ? <Inbox /> : <Folder />} onPick={() => onPick(f.path)} onDelete={() => onDelete(f)} />)
+        ) : (
+          <div className="ph-empty" data-test="folders-none">
+            <b>No folder called “{query.trim()}”</b>
+            <span>Try another word, or make it with New folder.</span>
+          </div>
+        )}
+        <p className="ph-dhint">Press and hold a folder to delete it.</p>
+      </div>
+    </div>
   );
 }
 

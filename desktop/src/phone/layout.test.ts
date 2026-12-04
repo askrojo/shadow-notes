@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupOf, layoutItems, notesIn, topFolders, visibleItems, widthClass, ROW_H, ROW_TAG_H, HEADER_H } from './layout';
+import { groupOf, layoutItems, matchFolders, notesIn, recentFolders, topFolders, visibleItems, widthClass, ROW_H, ROW_TAG_H, HEADER_H } from './layout';
 
 const now = new Date(2026, 11, 2, 15, 0).getTime(); // Wed 2 Dec 2026, 15:00
 const at = (d: number, h = 12) => new Date(2026, 11, 2 - d, h).getTime();
@@ -27,10 +27,27 @@ describe('phone Home layout', () => {
   it('counts notes per top folder, Inbox first, hides empty picture folders', () => {
     const notes = [row('Work/a.md', 0), row('Work/Sub/b.md', 0), row('Inbox/c.md', 0)];
     expect(topFolders(notes, ['Attachments', 'Ideas', 'Inbox', 'Work', 'Work/Sub'])).toEqual([
-      { path: 'Inbox', name: 'Inbox', count: 1 },
-      { path: 'Ideas', name: 'Ideas', count: 0 },
-      { path: 'Work', name: 'Work', count: 2 },
+      { path: 'Inbox', name: 'Inbox', count: 1, last: 0 },
+      { path: 'Ideas', name: 'Ideas', count: 0, last: 0 },
+      { path: 'Work', name: 'Work', count: 2, last: 0 },
     ]);
+  });
+
+  it('shows the recently used folders when there are many, A to Z, and the one on screen', () => {
+    const names = Array.from({ length: 20 }, (_, i) => `F${String(i).padStart(2, '0')}`);
+    // F00 has the newest note, F01 the next, and so on; F19 is empty.
+    const notes = names.slice(0, 19).map((n, i) => row(`${n}/a.md`, at(i)));
+    const all = topFolders([...notes, row('Inbox/x.md', at(0))], ['Inbox', ...names]);
+    const paths = (l: { path: string }[]) => l.map((f) => f.path);
+    expect(paths(recentFolders(all, {}, 4))).toEqual(['F00', 'F01', 'F02', 'F03']);
+    // Picked just now (from All folders): it is recent too, and the list stays A to Z.
+    expect(paths(recentFolders(all, { F19: at(0, 23) }, 4))).toEqual(['F00', 'F01', 'F02', 'F19']);
+    // The folder on screen is always shown.
+    expect(paths(recentFolders(all, {}, 4, 'F10'))).toEqual(['F00', 'F01', 'F02', 'F10']);
+    // All of them when they fit; Inbox never counts.
+    expect(paths(recentFolders(all.slice(0, 4), {}, 4))).toEqual(['F00', 'F01', 'F02']);
+    expect(paths(matchFolders(all, 'f1 9'))).toEqual(['F19']);
+    expect(matchFolders(all, '').length).toBe(21);
   });
 
   it('lays out 2,000 notes and draws only the ones near the screen', () => {

@@ -249,3 +249,15 @@ html.ime .ph-short .ph-fab { display: none; }
 .ph-pill svg { width: 18px; height: 18px; margin-right: 6px; }
 .ph-pill:disabled { opacity: 0.6; }
 .ph-li .tx + * { margin-left: 10px; }
+
+/* Many folders (Rohit's pick): the chips and the drawer show the recent ones, then
+   "All folders" opens every folder, searchable. */
+.ph-chip-more { display: grid; place-items: center; width: 44px; padding: 0 !important; color: var(--muted) !important; }
+.ph-chip-more svg { width: 18px; height: 18px; }
+.ph-di .n svg { width: 16px; height: 16px; margin-left: 4px; vertical-align: -3px; }
+.ph-fsearch { margin: 4px 16px 8px; padding: 0 8px 0 16px; flex: none; }
+.ph .ph-fsearch-icon { width: 20px; height: 20px; color: var(--muted); margin-right: 6px; }
+.ph-flist { display: flex; flex-direction: column; padding: 4px 12px 24px; }
+.ph-flist > * + * { margin-top: 2px; }
+.ph-flist .ph-empty { flex: none; padding: 40px 24px; }
+.ph-flist .ph-dhint { margin: 12px 16px 4px; }
