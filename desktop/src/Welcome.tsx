@@ -96,7 +96,7 @@ const mobileSteps: Step[] = [
     title: 'Share from any app',
     text: (
       <>
-        Select text in Chrome or any app, tap <b>Share</b>, then <b>shadow notes</b>. It lands in Inbox with a link back. Highlights
+        Select text in Chrome or any app, tap <b>Share</b>, then <b>shadow</b>. It lands in Inbox with a link back. Highlights
         from the same page go into one note.
       </>
     ),
@@ -347,7 +347,7 @@ function ShareScene() {
             <i className="mini-app" /> Messages
           </span>
           <span className="mini-sheet-row on">
-            <i className="mini-app accent" /> shadow notes
+            <i className="mini-app accent" /> shadow
           </span>
         </div>
       </div>

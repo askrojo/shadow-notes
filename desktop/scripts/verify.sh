@@ -263,7 +263,7 @@ m3() {
   # The test's own lines, as checks.
   check() { if grep -q "PASS $1" "$out/device-test.log"; then pass "  $2"; else fail "  $2" "see device-test.log and test-results/"; fi; }
   check "fresh install" "instrumented: fresh install → Welcome → Folder access → picker (make Documents/Shadow, Use this folder, Allow) → Home"
-  check "cancelled pick" "instrumented: a cancelled pick says \"shadow notes needs a folder to keep your notes in\" and grants nothing"
+  check "cancelled pick" "instrumented: a cancelled pick says \"shadow needs a folder to keep your notes in\" and grants nothing"
   check "starter note" "instrumented: the empty folder gets the starter note (Welcome to shadow notes.md)"
   check "revoked grant" "instrumented: grant released (releasePersistableUriPermission, from the debug-only test) → relaunch → Folder access saying the folder moved or access was removed"
   check "folder with notes" "instrumented: picking Documents/Existing (already holds Groceries.md) adds no starter note"
