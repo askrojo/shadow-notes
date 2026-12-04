@@ -78,7 +78,7 @@ export function notesIn(notes: HomeRow[], folder: string): HomeRow[] {
     .sort((a, b) => b.modified - a.modified || a.path.localeCompare(b.path));
 }
 
-export type FolderInfo = { path: string; name: string; count: number };
+export type FolderInfo = { path: string; name: string; count: number; /** Its newest note's time (0: none). */ last: number };
 
 /**
  * The top-level folders for the chips and the drawer, Inbox first, each with how
@@ -87,16 +87,48 @@ export type FolderInfo = { path: string; name: string; count: number };
  */
 export function topFolders(notes: HomeRow[], folders: string[]): FolderInfo[] {
   const counts = new Map<string, number>();
+  const lasts = new Map<string, number>();
   for (const n of notes) {
     const dir = parentOf(n.path);
-    if (dir) counts.set(topOf(dir), (counts.get(topOf(dir)) ?? 0) + 1);
+    if (!dir) continue;
+    const top = topOf(dir);
+    counts.set(top, (counts.get(top) ?? 0) + 1);
+    lasts.set(top, Math.max(lasts.get(top) ?? 0, n.modified));
   }
   const tops = [...new Set(folders.map(topOf))].filter(
     (f) => !(/^(attachments|assets)$/i.test(f) && !counts.get(f)),
   );
   return tops
-    .map((path) => ({ path, name: path, count: counts.get(path) ?? 0 }))
+    .map((path) => ({ path, name: path, count: counts.get(path) ?? 0, last: lasts.get(path) ?? 0 }))
     .sort((a, b) => Number(isInbox(b.path)) - Number(isInbox(a.path)) || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+}
+
+/** How many folders the chips and the drawer show before "All folders" (Rohit's pick: recent ones). */
+export const CHIP_FOLDERS = 4;
+export const DRAWER_FOLDERS = 5;
+
+/**
+ * The folders besides Inbox worth showing when there is room for `n`: the ones used
+ * most recently (a note written in it, or picked in the app, `picks`: path -> ms),
+ * and always `keep` (the folder on screen). Listed A to Z, so they don't jump about
+ * as notes change. All of them when they fit.
+ */
+export function recentFolders(folders: FolderInfo[], picks: Record<string, number>, n: number, keep = ''): FolderInfo[] {
+  const others = folders.filter((f) => !isInbox(f.path));
+  if (others.length <= n) return others;
+  const score = (f: FolderInfo) => Math.max(f.last, picks[f.path] ?? 0);
+  const byRecent = [...others].sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  const top = byRecent.slice(0, n);
+  const kept = keep && byRecent.find((f) => f.path === keep);
+  if (kept && !top.includes(kept)) top[n - 1] = kept;
+  const chosen = new Set(top.map((f) => f.path));
+  return others.filter((f) => chosen.has(f.path));
+}
+
+/** Folders whose name has every word of `query` (the All folders search). */
+export function matchFolders(folders: FolderInfo[], query: string): FolderInfo[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return folders.filter((f) => words.every((w) => f.name.toLowerCase().includes(w)));
 }
 
 // The virtual list. Every item has a fixed height, so the list knows where each
