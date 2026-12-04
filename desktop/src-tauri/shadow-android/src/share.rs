@@ -52,7 +52,8 @@ pub extern "system" fn Java_app_shadow_android_SafNative_shareSlot(
     })
 }
 
-/// `SafNative.shareSave(tree, json): String`. In: `{"text", "subject", "offset"
+/// `SafNative.shareSave(tree, json): String`. In: `{"text", "subject", "html"
+/// (the start of the shared page, fetched for its title; may be missing), "offset"
 /// (minutes from UTC), "files": [{"path", "kind"}]}`. Out: `{"note", "created",
 /// "before", "added", "skipped", "url", "host"}`.
 #[no_mangle]
@@ -67,6 +68,7 @@ pub extern "system" fn Java_app_shadow_android_SafNative_shareSave(
         let req: Value = serde_json::from_str(&arg(env, &request)?).map_err(|e| e.to_string())?;
         let text = req["text"].as_str().unwrap_or("");
         let subject = req["subject"].as_str().unwrap_or("");
+        let html = req["html"].as_str().unwrap_or("");
         let offset = req["offset"].as_i64().unwrap_or(0) as i32;
         let files: Vec<Attached> = req["files"]
             .as_array()
@@ -79,7 +81,7 @@ pub extern "system" fn Java_app_shadow_android_SafNative_shareSave(
             })
             .unwrap_or_default();
         let n = notes(&tree, offset)?;
-        let s = share::save(&n, text, subject, &files, now(offset)).map_err(|e| e.to_string())?;
+        let s = share::save_with_page(&n, text, subject, html, &files, now(offset)).map_err(|e| e.to_string())?;
         Ok(json!({
             "note": s.note,
             "created": s.created,
