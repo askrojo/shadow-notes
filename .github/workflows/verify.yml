@@ -12,13 +12,13 @@ on:
       milestone:
         description: 'Milestones, for example M0 M1'
         type: string
-        default: M0 M1 M2 M3 M4 M5 M6 M7 M8 M9 M10
+        default: M0 M1 M2 M3 M4 M5 M6 M7 M8 M9 M10 M11
 
 permissions:
   contents: read
 
 env:
-  M: ${{ inputs.milestone || 'M0 M1 M2 M3 M4 M5 M6 M7 M8 M9 M10' }}
+  M: ${{ inputs.milestone || 'M0 M1 M2 M3 M4 M5 M6 M7 M8 M9 M10 M11' }}
   NDK_VERSION: 30.0.16248370
 
 jobs:
@@ -136,6 +136,7 @@ jobs:
       - name: Results
         if: always()
         run: |
+          cat out/report.md 2>/dev/null | head -n 20
           for m in $MS; do cat "out/$m/results.md" 2>/dev/null || echo "no results for $m"; done
           # The screenshots as text too, readable from the log without downloading.
           for f in out/*/*.png; do
