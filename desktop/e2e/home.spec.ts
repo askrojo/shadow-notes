@@ -121,8 +121,38 @@ test('empty state: no notes, and an empty folder', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'New note' })).toBeVisible();
   await page.screenshot({ path: `../out/M4/playwright-${test.info().project.name}-empty.png` });
   await openHome(page);
-  await page.getByRole('tab', { name: 'Empty folder' }).click();
+  // Five folders, room for four recent ones: the empty one is under All folders.
+  await expect(page.getByRole('tab', { name: 'Empty folder' })).toHaveCount(0);
+  await page.locator('[data-test=all-folders-chip]').click();
+  await page.locator('[data-test=folders] [data-folder="Empty folder"]').click();
   await expect(page.locator('[data-test=empty]')).toContainText('Nothing in Empty folder yet');
+  // Picked, so now it has a chip, and it is the one selected.
+  await expect(page.getByRole('tab', { name: 'Empty folder' })).toHaveAttribute('aria-selected', 'true');
+});
+
+test('many folders: chips and drawer show the recent ones; All folders lists and searches every one', async ({ page }) => {
+  await openHome(page, 'folders');
+  // Inbox and four recent folders as chips.
+  await expect(page.getByRole('tab')).toHaveCount(6);
+  await expect(page.locator('[data-test=all-folders-chip]')).toBeInViewport();
+  await page.locator('[data-test=menu]').click();
+  const drawer = page.locator('[data-test=drawer]');
+  await expect(drawer.locator('[data-folder]')).toHaveCount(6); // Inbox and five recent
+  await expect(drawer).toContainText('Recent folders');
+  await page.screenshot({ path: `../out/polish/playwright-${test.info().project.name}-folders-drawer.png` });
+  await drawer.locator('[data-test=d-all-folders]').click();
+  const panel = page.locator('[data-test=folders]');
+  await expect(panel.locator('[data-folder]')).toHaveCount(21);
+  await page.screenshot({ path: `../out/polish/playwright-${test.info().project.name}-all-folders.png` });
+  await panel.getByRole('searchbox', { name: 'Search folders' }).fill('zzz');
+  await expect(panel.locator('[data-test=folders-none]')).toBeVisible();
+  await panel.getByRole('searchbox', { name: 'Search folders' }).fill('mu');
+  await expect(panel.locator('[data-folder]')).toHaveCount(1);
+  await panel.locator('[data-folder="Music"]').click();
+  await expect(panel).toHaveCount(0);
+  const chip = page.getByRole('tab', { name: 'Music' });
+  await expect(chip).toHaveAttribute('aria-selected', 'true');
+  await expect(chip).toBeInViewport();
 });
 
 test('Undo: a note swiped left goes to Trash and Undo brings it back', async ({ page }) => {
