@@ -69,7 +69,6 @@
 
         <activity
             android:name=".MainActivity"
-            android:theme="@style/Theme.shadow.Starting"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
             android:launchMode="singleTask"
             android:label="@string/main_activity_title"

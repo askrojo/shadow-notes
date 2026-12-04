@@ -55,6 +55,8 @@ class AccessActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // The splash (plan M9): the icon on the app's own paper colour, light or dark.
+        // Only here, the launcher's way in: MainActivity keeps its plain paper theme so
+        // its cold start (Home's saved first screen) is as it was.
         installSplashScreen()
         super.onCreate(savedInstanceState)
         if (Storage.granted(this)) {

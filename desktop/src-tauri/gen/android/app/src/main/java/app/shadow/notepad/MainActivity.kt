@@ -6,7 +6,6 @@ import android.content.res.Configuration
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import android.webkit.WebView
 import app.shadow.android.FolderGrant
 import app.shadow.android.Multicast
@@ -70,9 +69,6 @@ class MainActivity : TauriActivity() {
         // The cold-start check times Home's first row from here: the app's screen
         // starting (Rohit's call in M4).
         WebShell.Last.appStart = android.os.SystemClock.elapsedRealtime()
-        // The splash (plan M9) hands over to the app's theme here; Home's saved
-        // first screen (shell.js) follows straight after.
-        installSplashScreen()
         // Started without folder access (from Recents, say): ask first.
         val ok = Storage.granted(this)
         if (!ok) {
