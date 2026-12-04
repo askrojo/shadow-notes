@@ -1056,6 +1056,55 @@ m10() {
   fi
 }
 
+# M11, the release candidate: every gate again on this device (the milestones before
+# M11 in this run), then out/report.md with each result and every screenshot.
+# The phone needs M0-M10, the tablet and API 30 phone M2-M10 (M0/M1 are host checks).
+m11() {
+  local need="M2 M3 M4 M5 M6 M7 M8 M9 M10" r="$repo/out/report.md" m
+  [ "${VERIFY_DEVICE:-phone}" = phone ] && need="M0 M1 $need"
+  local dev="${VERIFY_DEVICE:-device}" sdk="" model=""
+  if device; then
+    sdk=$(adb shell getprop ro.build.version.sdk | tr -d '\r'); model=$(adb shell getprop ro.product.model | tr -d '\r')
+  fi
+  {
+    echo "# shadow notes Android release candidate: $dev"
+    echo
+    echo "Commit $(git -C "$repo" rev-parse --short HEAD 2>/dev/null), $(date -u +%Y-%m-%dT%H:%MZ)${model:+, $model}${sdk:+, API $sdk}."
+    echo
+    echo "| Gate | Result |"
+    echo "|---|---|"
+  } > "$r"
+  local body="$out/.report-body"; : > "$body"
+  for m in $need; do
+    local f="$repo/out/$m/results.md" line
+    if [ ! -f "$f" ]; then
+      echo "| $m | not run |" >> "$r"; fail "$m ran on $dev" "no out/$m/results.md: pass M11 after the other milestones"; continue
+    fi
+    line=$(grep -E "^$m: [0-9]+ passed" "$f" | tail -n 1)
+    echo "| $m | ${line#"$m: "} |" >> "$r"
+    if echo "$line" | grep -qE ' 0 failed, 0 skipped$'; then pass "$m on $dev (${line#"$m: "})"
+    else fail "$m on $dev" "${line:-no summary line}"; fi
+    { echo; echo "## $m"; echo; sed '1d' "$f"; echo
+      local png n=0
+      for png in "$repo/out/$m"/*.png; do
+        [ -f "$png" ] || continue
+        echo "![$m $(basename "$png")]($m/$(basename "$png"))"; n=$((n+1))
+      done
+      [ "$n" = 0 ] && echo "_No screenshots for $m._"
+    } >> "$body"
+  done
+  cat "$body" >> "$r"; rm -f "$body"
+  # The report must name every screenshot the run made.
+  local missing=0 png
+  for png in "$repo"/out/M*/*.png; do
+    [ -f "$png" ] || continue
+    grep -qF "($(basename "$(dirname "$png")")/$(basename "$png"))" "$r" || { echo "not in report: $png"; missing=$((missing+1)); }
+  done
+  if [ "$missing" = 0 ]; then pass "out/report.md has every result and all $(ls "$repo"/out/M*/*.png 2>/dev/null | wc -l) screenshots"
+  else fail "out/report.md has every screenshot" "$missing missing"; fi
+  cp "$r" "$out/report.md"
+}
+
 finish() {
   echo >> "$results"
   echo "$M: $passed passed, $failed failed, $skipped skipped" | tee -a "$results"
@@ -1076,6 +1125,7 @@ for M in "$@"; do
     M8) begin M8; m8 ;;
     M9) begin M9; m9 ;;
     M10) begin M10; m10 ;;
+    M11) begin M11; m11 ;;
     *) echo "No checks written for $M yet."; exit 2 ;;
   esac
   finish || status=1
