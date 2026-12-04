@@ -362,10 +362,16 @@ class M9ShortcutTest {
         Log.i(TAG, "  launcher: $pkg")
         val w = device.displayWidth
         val h = device.displayHeight
-        device.pressHome()
-        Thread.sleep(1_000)
-        device.swipe(w / 2, (h * 0.7).toInt(), w / 2, (h * 0.15).toInt(), 20)
-        Thread.sleep(1_500)
+        // The list is open once an app that isn't on Home shows (Camera, on every test image).
+        val listOpen = By.text("Camera").pkg(pkg)
+        for (from in listOf(0.7, 0.9, 0.8)) {
+            device.pressHome()
+            Thread.sleep(1_000)
+            device.swipe(w / 2, (h * from).toInt(), w / 2, (h * 0.15).toInt(), 20)
+            if (device.wait(Until.hasObject(listOpen), 3_000)) break
+            Log.i(TAG, "  the app list did not open (swipe from ${(from * 100).toInt()}% down); again")
+        }
+        Thread.sleep(800)
         fun lowest(): UiObject2? = device.findObjects(me).maxByOrNull { it.visibleCenter.y }
         lowest()?.let { return it }
         // Down the list, a page at a time.
