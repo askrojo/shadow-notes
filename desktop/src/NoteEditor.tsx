@@ -456,8 +456,19 @@ function LoadedEditor({
     register(h);
     onSaveState('saved');
     revealWindow();
+    if (phone) {
+      // On the phone a note opens to be read: no keyboard and no jump until a tap
+      // puts the cursor somewhere (Rohit's recording, Dec 2026). A brand-new note
+      // starts in an empty title, its name showing as the placeholder, so typing
+      // names it without Android's selection handles and Cut/Copy/Paste bar; left
+      // empty, the note keeps that name.
+      if (focus === 'title') {
+        setTitle('');
+        titleRef.current?.focus();
+      }
+    }
     // A brand-new note starts with its title selected so it can be named straight away.
-    if (focus === 'title') titleRef.current?.select();
+    else if (focus === 'title') titleRef.current?.select();
     // A note that opens with a picture or card: start on a line of text instead, so
     // the first keystroke or paste does not replace it.
     else if (editor?.state.doc.firstChild?.isTextblock === false) editor.commands.focus('end', { scrollIntoView: false });
@@ -549,6 +560,7 @@ function LoadedEditor({
           ref={titleRef}
           className="title"
           value={title}
+          placeholder={phone ? titleOf(path) : undefined}
           aria-label="Note title"
           onChange={(e) => {
             setTitle(e.target.value);
