@@ -16,6 +16,7 @@ use std::os::fd::FromRawFd;
 
 /// A folder inside the picked tree: `base` is `""` for the tree itself, or a path
 /// inside it (the contract suite gives each case its own folder).
+#[derive(Clone)]
 pub struct SafStorage {
     tree: String,
     base: String,

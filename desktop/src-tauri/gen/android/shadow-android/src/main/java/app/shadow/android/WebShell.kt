@@ -1,6 +1,8 @@
 package app.shadow.android
 
 import android.content.res.Configuration
+import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import android.view.HapticFeedbackConstants
 import android.webkit.WebView
@@ -43,6 +45,7 @@ class WebShell(private val activity: ComponentActivity) {
 
     /** Call in onCreate, right after super.onCreate(). */
     fun onCreate() {
+        Log.i(HOME_TAG, "mark activity at ${SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()} ms")
         activity.enableEdgeToEdge()
         applyBars()
     }
@@ -50,6 +53,7 @@ class WebShell(private val activity: ComponentActivity) {
     /** Call once the WebView exists. */
     fun attach(view: WebView, back: () -> Unit) {
         web = view
+        Log.i(HOME_TAG, "mark webview at ${SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()} ms")
         applyWebDark()
         ViewCompat.setOnApplyWindowInsetsListener(view) { _, all ->
             val density = activity.resources.displayMetrics.density
@@ -121,6 +125,24 @@ class WebShell(private val activity: ComponentActivity) {
                 applyBars()
             }
             "haptic" -> haptic(msg.optString("kind"))
+            // Home's first row is on screen: how long since the process started, and
+            // since the app's screen started (the plan's cold-start check reads the
+            // second, Rohit's call in M4: a CI emulator's process start varies by a second).
+            "firstRow" -> {
+                val now = SystemClock.elapsedRealtime()
+                val ms = now - Process.getStartElapsedRealtime()
+                val app = Last.appStart?.let { now - it }
+                Last.firstRowMs = ms
+                Log.i(HOME_TAG, "first row after $ms ms (cold start, ${msg.optInt("notes")} notes${if (msg.optBoolean("saved")) ", saved first screen" else ""})" +
+                    (app?.let { "; $it ms from app start" } ?: ""))
+            }
+            // Start-up steps of the page, timed from the process start (cold-start logs).
+            "mark" -> Log.i(HOME_TAG, "mark ${msg.optString("name")} at ${SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()} ms")
+            // What the screen shows (drawer open, which screen), for the device tests.
+            "ui" -> {
+                Last.ui = msg
+                Log.i(HOME_TAG, "ui $msg")
+            }
             else -> return false
         }
         return true
@@ -175,9 +197,16 @@ class WebShell(private val activity: ComponentActivity) {
         /** What the page's <html> holds after the last push ("24px 0px 48px 0px 0px page"). */
         @Volatile var applied: String? = null
         @Volatile var lightBars: Boolean? = null
+        /** When the app's screen started (MainActivity.onCreate), in elapsedRealtime. */
+        @Volatile var appStart: Long? = null
+        /** Milliseconds from process start to Home's first row, for this process. */
+        @Volatile var firstRowMs: Long? = null
+        /** The page's last report of what it shows: {"drawer": bool, "screen": "home"|"note"|..., ...}. */
+        @Volatile var ui: JSONObject? = null
     }
 
     companion object {
         const val TAG = "shadow-shell"
+        const val HOME_TAG = "shadow-home"
     }
 }

@@ -171,7 +171,7 @@ connected_test() {
   adb uninstall "$pkg" > /dev/null 2>&1
   adb uninstall "$pkg.test" > /dev/null 2>&1
   adb logcat -c
-  if run connected-test bash -c "cd '$android' && ./gradlew :app:connectedDebugAndroidTest -x rustBuildUniversalDebug -Pandroid.testInstrumentationRunnerArguments.device=$label -Pandroid.testInstrumentationRunnerArguments.class=$pkg.$class"; then
+  if run connected-test bash -c "cd '$android' && ./gradlew :app:connectedDebugAndroidTest -x rustBuildUniversalDebug -Pandroid.testInstrumentationRunnerArguments.device=$label -Pandroid.testInstrumentationRunnerArguments.class=$pkg.$class ${GRADLE_EXTRA:-}"; then
     pass "./gradlew :app:connectedDebugAndroidTest ($class)"
   else
     fail "./gradlew :app:connectedDebugAndroidTest ($class)" "see connected-test.log and test-results/"; ok=1
@@ -185,7 +185,7 @@ connected_test() {
   done
   grep -E "Console|Uncaught" "$out/logcat.txt" | head -n 30
   grep -E "FATAL EXCEPTION|AndroidRuntime|panicked|RustStdoutStderr|UnsatisfiedLink|Fatal signal|TestRunner: failed" -A3 "$out/logcat.txt" | head -n 80
-  grep -E " ($tag|shadow-shell|shadow-onboard)" "$out/logcat.txt" | sed -E "s/^.*($tag|shadow-shell|shadow-onboard)[^:]*: /  /" | tee "$out/device-test.log"
+  grep -E " ($tag|shadow-shell|shadow-onboard|shadow-home)" "$out/logcat.txt" | grep -v "shadow-home.*: ui " | sed -E "s/^.*($tag|shadow-shell|shadow-onboard|shadow-home)[^:]*: /  /" | tee "$out/device-test.log"
   return $ok
 }
 
@@ -279,6 +279,103 @@ m3() {
   done
 }
 
+m4() {
+  # 1. Host: the Home index (incremental rescans), the app's SafStorage-backed
+  # notes commands (run here on FsStorage), and the phone layout's helpers.
+  if run cargo-test-home bash -c "cd '$desk/src-tauri' && cargo test -p shadow-core home:: && cargo test --lib store::"; then
+    pass "cargo test: shadow-core home:: (index, incremental rescan) and the app's store:: (notes through the Storage trait)"
+  else
+    fail "cargo test home:: / store::" "see cargo-test-home.log"
+  fi
+  # 2. Playwright at the plan's four viewports (412x915, 915x412, 800x1280, 1280x800):
+  # grouping, two-pane selection, empty state, Undo, folder delete (and the drawer).
+  # Runs on the phone's job only: it needs no device.
+  if [ "$label" != phone ]; then
+    echo "Playwright: runs in the phone job"
+  elif ! (cd "$desk" && npx playwright --version > /dev/null 2>&1); then
+    skip "Playwright at four viewports" "Playwright is not installed"
+  else
+    if run playwright bash -c "cd '$desk' && CI=1 npx playwright test"; then
+      pass "Playwright: $(grep -oE '[0-9]+ passed' "$out/playwright.log" | tail -n 1) (4 viewports x grouping, two-pane selection, empty state, Undo, folder delete, drawer, saved first screen)"
+    else
+      fail "Playwright at four viewports" "see playwright.log"
+    fi
+    for v in phone-portrait phone-landscape tablet-portrait tablet-landscape; do
+      for t in "grouping" "two-pane selection" "empty state" "Undo" "folder delete" "drawer" "saved first screen"; do
+        if grep -E "✓.*\[$v\].*› $t" "$out/playwright.log" > /dev/null; then pass "  Playwright $v: $t"
+        else fail "  Playwright $v: $t" "did not run or did not pass"; fi
+      done
+    done
+  fi
+
+  echo "Device: $label"
+  if [ -z "${ANDROID_HOME:-}" ] || [ -z "${NDK_HOME:-}" ] || ! device; then
+    skip "M4 device checks" "needs the Android SDK, NDK and a device on adb"
+    return
+  fi
+  debug_build || return
+
+  # 2,000 generated notes in Documents/Shadow (a quarter each in Inbox, Work, Ideas
+  # and the top), each 30 minutes older than the one before.
+  local now; now=$(date +%s)
+  echo "== generating 2,000 notes in Documents/Shadow"
+  adb shell "rm -rf /sdcard/Documents/Shadow && mkdir -p /sdcard/Documents/Shadow/Inbox /sdcard/Documents/Shadow/Work /sdcard/Documents/Shadow/Ideas && cd /sdcard/Documents/Shadow && i=1; while [ \$i -le 2000 ]; do case \$((i % 4)) in 0) d=Inbox;; 1) d=Work;; 2) d=Ideas;; *) d=.;; esac; f=\"\$d/Note \$i.md\"; printf '# Note %s\\n\\nGenerated note %s, for the cold start check. Milk, eggs, coffee.\\n' \$i \$i > \"\$f\"; touch -d @\$(( $now - i * 1800 )) \"\$f\" 2>/dev/null; i=\$((i + 1)); done"
+  local made; made=$(adb shell "find /sdcard/Documents/Shadow -name '*.md' | wc -l" | tr -d '\r ')
+  if [ "$made" = 2000 ]; then pass "2,000 notes generated in Documents/Shadow"; else fail "2,000 notes generated" "found $made"; fi
+
+  GRADLE_EXTRA="-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true" connected_test M4HomeTest shadow-m4
+  check() { if grep -q "PASS $1" "$out/device-test.log"; then pass "  $2"; else fail "  $2" "see device-test.log and test-results/"; fi; }
+  check "home lists" "instrumented: picking Documents/Shadow lists all 2,000 notes on Home"
+  check "index saved" "instrumented: every preview line read after the list showed, and the index saved"
+  check "KEYCODE_BACK" "instrumented: KEYCODE_BACK with the drawer open closes the drawer and the app stays resumed"
+  check "edge swipe" "instrumented: an edge swipe on Home doesn't open the drawer"
+  check "screenshots" "instrumented: Home, drawer, note, landscape and dark screenshots"
+  grep -E "first start \(no index yet\)" "$out/device-test.log" | sed 's/^ */- info: /' >> "$results"
+
+  # Cold starts with the 2,000 notes: the process is killed, the app launched
+  # from its launcher activity, and the page logs when its first row is on screen
+  # (WebShell.kt). Timed from the app's screen starting (MainActivity.onCreate),
+  # Rohit's call in M4: a CI emulator spends 0.4-1.0 s before that on the same
+  # build. The time from the process start is logged too. Five runs, all logged;
+  # the median counts.
+  local times=() ms
+  for n in 1 2 3 4 5; do
+    adb shell am force-stop "$pkg"
+    sleep 2
+    adb logcat -c
+    adb shell am start -W -n "$pkg/.AccessActivity" -a android.intent.action.MAIN -c android.intent.category.LAUNCHER > "$out/cold-start-$n.log" 2>&1
+    ms=""
+    for _ in $(seq 1 60); do
+      ms=$(adb logcat -d -s shadow-home:I | grep "first row after" | head -n 1 | grep -oE "[0-9]+ ms from app start" | grep -oE "^[0-9]+")
+      [ -n "$ms" ] && break
+      sleep 0.5
+    done
+    adb logcat -d -s shadow-home:I | grep "first row after" | head -n 1 | tee -a "$out/cold-start.log"
+    # Where the time went: the activity, the Rust start-up, the page's steps.
+    adb logcat -d | grep -E "shadow-home|shadow notes:|Displayed $pkg" | grep -v ": ui " | sed 's/^/    /' | head -n 30 | tee -a "$out/cold-start.log"
+    [ "$n" = 1 ] && adb exec-out screencap -p > "$out/$label-7-cold-start.png"
+    times+=("${ms:-none}")
+  done
+  echo "cold starts (ms from app start to the first row): ${times[*]}"
+  local sorted median
+  sorted=$(printf '%s\n' "${times[@]}" | grep -E '^[0-9]+$' | sort -n)
+  median=$(echo "$sorted" | sed -n 3p)
+  if [ "$(echo "$sorted" | grep -c .)" = 5 ] && [ "$median" -lt 1500 ]; then
+    pass "cold start with 2,000 notes reaches the first row in under 1.5 s from app start (median ${median} ms of ${times[*]} ms, logged)"
+  else
+    fail "cold start with 2,000 notes under 1.5 s" "runs: ${times[*]} ms (median ${median:-none})"
+  fi
+  adb uninstall "$pkg" > /dev/null 2>&1
+  adb uninstall "$pkg.test" > /dev/null 2>&1
+
+  adb pull /data/local/tmp/shadow-m4/. "$out/" > /dev/null 2>&1
+  for shot in 1-home 2-drawer 3-after-edge-swipe 4-note 5-home-landscape 6-home-dark 7-cold-start; do
+    f="$out/$label-$shot.png"
+    if [ -s "$f" ] && [ "$(stat -c %s "$f")" -gt 10000 ]; then pass "screenshot: $label $shot"
+    else fail "screenshot: $label $shot" "not captured"; fi
+  done
+}
+
 finish() {
   echo >> "$results"
   echo "$M: $passed passed, $failed failed, $skipped skipped" | tee -a "$results"
@@ -292,6 +389,7 @@ for M in "$@"; do
     M1) begin M1; m1 ;;
     M2) begin M2; m2 ;;
     M3) begin M3; m3 ;;
+    M4) begin M4; m4 ;;
     *) echo "No checks written for $M yet."; exit 2 ;;
   esac
   finish || status=1

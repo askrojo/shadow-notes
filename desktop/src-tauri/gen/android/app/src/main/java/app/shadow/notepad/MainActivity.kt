@@ -34,21 +34,29 @@ class MainActivity : TauriActivity() {
     override val handleBackNavigation: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // The cold-start check times Home's first row from here: the app's screen
+        // starting (Rohit's call in M4).
+        WebShell.Last.appStart = android.os.SystemClock.elapsedRealtime()
         // Started without folder access (from Recents, say): ask first.
         val ok = Storage.granted(this)
         if (!ok) {
             startActivity(Intent(intent).setClass(this, AccessActivity::class.java))
         }
         Storage.setEnv(this)
+        // The storage bridge for Rust, started here on the main thread (plan C2), and
+        // before the Rust app starts: it opens the picked folder through it.
+        if (ok) SafNative.start(this)
         super.onCreate(savedInstanceState)
         if (!ok) {
             finish()
             return
         }
         shell.onCreate()
-        // The storage bridge for Rust, started here on the main thread (plan C2).
-        SafNative.start(this)
-        SyncWorker.schedule(this)
+        // Background sync can be scheduled once Home is up; it needn't hold up the start.
+        val app = applicationContext
+        android.os.Handler(mainLooper).postDelayed({
+            Thread({ SyncWorker.schedule(app) }, "shadow-schedule").start()
+        }, 5000)
         take(intent)
         takePair(intent)
     }

@@ -63,6 +63,11 @@ export function onBack(handler: () => boolean): () => void {
 }
 
 function post(message: object): void {
+  // In a browser, the same marks land on the performance timeline (for profiling).
+  if (!isAndroid && typeof performance !== 'undefined' && 'type' in message) {
+    const m = message as { type: string; name?: string };
+    if (m.type === 'mark' || m.type === 'firstRow') performance.mark(m.name ?? m.type);
+  }
   const b = isAndroid ? bridge() : null;
   b?.postMessage(JSON.stringify(message));
 }
@@ -96,4 +101,26 @@ function barsFollowTheme(): void {
 /** A small buzz: a tick (selection), confirm, reject, or a long press. */
 export function haptic(kind: 'tick' | 'confirm' | 'reject' | 'long' = 'tick'): void {
   post({ type: 'haptic', kind });
+}
+
+/**
+ * Tells the phone the first row of Home is on screen (or that Home is empty), once
+ * per start, so it can log how long the cold start took (MainActivity.kt).
+ */
+export function reportFirstRow(notes: number): void {
+  // Once per page; the saved first screen (public/shell.js) may have reported it already.
+  const w = window as unknown as { __shadowFirstRow?: boolean };
+  if (w.__shadowFirstRow) return;
+  w.__shadowFirstRow = true;
+  post({ type: 'firstRow', notes });
+}
+
+/** What the phone's screen shows (drawer open, which screen), for the device tests' logs. */
+export function reportUi(state: Record<string, string | number | boolean | null>): void {
+  post({ type: 'ui', ...state });
+}
+
+/** A start-up step, logged by the phone with the time since its process started. */
+export function mark(name: string): void {
+  post({ type: 'mark', name });
 }

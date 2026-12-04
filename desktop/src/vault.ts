@@ -30,6 +30,11 @@ export type Changes = {
   trash: boolean;
 };
 
+/** One note on the phone's Home: its path, when it changed, and a line of its text (null until read). */
+export type HomeRow = { path: string; modified: number; size: number; preview: string | null };
+/** What the phone's Home lists: every note and every folder (parents before children). */
+export type HomeData = { notes: HomeRow[]; folders: string[] };
+
 /** A file a note links to, found on disk. */
 export type Found = {
   /** Full path on this computer. */
@@ -63,6 +68,13 @@ export type Update = { current: string; latest: string; available: boolean; url:
 export interface Vault {
   info(): Promise<string>;
   tree(): Promise<Entry[]>;
+  /** Every note with a line of its text, and every folder, for the phone's Home. */
+  home(): Promise<HomeData>;
+  /**
+   * Calls `listener` when more of Home's preview lines have been read (they are
+   * read after the list is on screen). Returns a function that stops it.
+   */
+  onHomePreviews(listener: () => void): () => void;
   read(path: string): Promise<string>;
   /** When a note was last written, in milliseconds since 1970. */
   modified(path: string): Promise<number>;
@@ -117,6 +129,16 @@ export interface Vault {
 const tauriVault: Vault = {
   info: () => invoke('vault_info'),
   tree: () => invoke('list_tree'),
+  home: () => invoke('home_list'),
+  onHomePreviews: (listener) => {
+    let stop: (() => void) | null = null;
+    let stopped = false;
+    void listen('home-previews', () => listener()).then((un) => (stopped ? un() : (stop = un)));
+    return () => {
+      stopped = true;
+      stop?.();
+    };
+  },
   read: (path) => invoke('read_note', { path }),
   modified: (path) => invoke('note_modified', { path }),
   write: (path, content, expected) => invoke('write_note', { path, content, expected: expected ?? null }),
@@ -163,17 +185,20 @@ export type FakeAgent = {
 };
 
 /** In-memory stand-in with the same naming rules as the Rust side (simplified). */
-export function memoryVault(seed: Record<string, string> = {}): Vault & { agent: FakeAgent } {
+export function memoryVault(
+  seed: Record<string, string> = {},
+  options: { modified?: Record<string, number>; folders?: string[] } = {},
+): Vault & { agent: FakeAgent } {
   const files = new Map<string, string>(Object.entries(seed));
   // When each note was last written. The seed notes count as written an hour ago.
-  const mtimes = new Map<string, number>();
+  const mtimes = new Map<string, number>(Object.entries(options.modified ?? {}));
   const started = Date.now() - 3_600_000;
   const listeners = new Set<(c: Changes) => void>();
   const notify = (c: Partial<Changes>) =>
     listeners.forEach((l) => l({ paths: [], renamed: [], structure: false, trash: false, ...c }));
   // Like the folder watch in the app, which also reports the app's own changes a moment later.
   const echo = (c: Partial<Changes>) => void setTimeout(() => notify(c), 150);
-  const folders = new Set<string>(['Inbox']);
+  const folders = new Set<string>(options.folders ?? ['Inbox']);
   const blobs = new Map<string, { url: string; size: number }>();
   const trashed = new Map<string, Trashed>();
   for (const p of files.keys()) {
@@ -197,12 +222,27 @@ export function memoryVault(seed: Record<string, string> = {}): Vault & { agent:
     return out.sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) : a.kind === 'folder' ? -1 : 1));
   };
   const move = (from: string, to: string) => {
-    for (const [p, c] of [...files]) if (p === from || p.startsWith(from + '/')) { files.delete(p); files.set(to + p.slice(from.length), c); }
+    for (const [p, c] of [...files])
+      if (p === from || p.startsWith(from + '/')) {
+        files.delete(p);
+        files.set(to + p.slice(from.length), c);
+        if (mtimes.has(p)) {
+          mtimes.set(to + p.slice(from.length), mtimes.get(p)!);
+          mtimes.delete(p);
+        }
+      }
     for (const p of [...folders]) if (p === from || p.startsWith(from + '/')) { folders.delete(p); folders.add(to + p.slice(from.length)); }
   };
   return {
     info: async () => '(in-memory preview: nothing is saved to disk)',
     tree: async () => build(''),
+    home: async () => ({
+      notes: [...files.keys()]
+        .filter((p) => !p.startsWith('.') && /\.md$/i.test(p))
+        .map((p) => ({ path: p, modified: mtimes.get(p) ?? started, size: files.get(p)!.length, preview: previewOf(files.get(p)!, titleOf(p)) })),
+      folders: [...folders].filter((f) => !f.startsWith('.')).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })),
+    }),
+    onHomePreviews: () => () => {},
     read: async (p) => {
       if (!files.has(p)) throw new Error(`not found: ${p}`);
       return files.get(p)!;
@@ -383,15 +423,88 @@ export function memoryVault(seed: Record<string, string> = {}): Vault & { agent:
 
 const inTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
-const preview = inTauri
-  ? null
-  : memoryVault({
+const preview = inTauri ? null : previewVault();
+
+/** The browser preview's folder. `?seed=empty` starts with no notes, `?seed=demo` with Home's sample notes. */
+function previewVault() {
+  const seed = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('seed') : null;
+  if (seed === 'empty') return memoryVault({}, { folders: ['Inbox'] });
+  if (seed === 'demo') return demoVault();
+  if (seed === 'many') return manyVault();
+  return memoryVault({
       'Welcome.md':
         '# Welcome to shadow notes\n\nThis is a preview running in the browser. Nothing here is saved.\n\n- [x] Notes are plain `.md` files\n- [ ] Highlights land in **Inbox**\n\nOpen your coding agent in your notes folder and ask it to tidy things up.\n',
       'Ideas/Pricing.md': '## Pricing notes\n\n1. Keep it free\n2. Open source\n',
       'AGENTS.md': '# Notes for agents\n\nThese are plain markdown notes. Tidy Inbox into folders.\n',
       'CLAUDE.md': '@AGENTS.md\n',
     });
+}
+
+/** Sample notes for the phone's Home, spread over the last weeks (the browser preview and its tests). */
+export function demoVault(now = Date.now()): ReturnType<typeof memoryVault> {
+  const day = 86_400_000;
+  const midnight = new Date(now);
+  midnight.setHours(0, 0, 0, 0);
+  const at = (daysAgo: number, h: number, m: number) => midnight.getTime() - daysAgo * day + (h * 60 + m) * 60_000;
+  const notes: [string, string, number][] = [
+    ['Personal/Groceries.md', '- [ ] Milk\n- [ ] Eggs\n- [ ] Coffee beans\n- [ ] Basil\n', at(0, 10, 24)],
+    ['Inbox/How to price a SaaS product.md', 'youtube.com · Saved from YouTube\n\nhttps://youtube.com/watch?v=x\n', at(0, 9, 2)],
+    ['Work/Client call Ramme site.md', 'Move launch to Friday. Hero copy needs another pass.\n', at(1, 18, 40)],
+    ['Ideas/Book ideas.md', 'The one about quiet tools that last\n', at(1, 11, 15)],
+    ['Welcome to shadow notes.md', '# Welcome to shadow notes\n\nYour notes are plain files in Documents/Shadow.\n', at(3, 9, 0)],
+    ['Inbox/Podcast to try.md', 'Recommended by Sam\n', at(4, 20, 5)],
+    ['Work/Roadmap.md', '## Q1\n\n1. Android app\n2. Sync\n', at(12, 14, 30)],
+    ['Recipes/Dal.md', 'Lentils, cumin, ghee, turmeric\n', at(40, 19, 0)],
+    ['Work/Old plan.md', 'Kept for reference\n', at(70, 8, 0)],
+  ];
+  return memoryVault(Object.fromEntries(notes.map(([p, t]) => [p, t])), {
+    modified: Object.fromEntries(notes.map(([p, , m]) => [p, m])),
+    folders: ['Inbox', 'Work', 'Ideas', 'Personal', 'Recipes', 'Empty folder'],
+  });
+}
+
+/** 2,000 notes, as the device test makes them: for timing Home in the browser. */
+export function manyVault(now = Date.now()): ReturnType<typeof memoryVault> {
+  const dirs = ['Inbox', 'Work', 'Ideas', ''];
+  const files: Record<string, string> = {};
+  const modified: Record<string, number> = {};
+  for (let i = 0; i < 2000; i++) {
+    const p = `${dirs[i % 4] ? dirs[i % 4] + '/' : ''}Note ${i}.md`;
+    files[p] = `# Note ${i}\n\nLine ${i} of a generated note, with a few words to show.\n`;
+    modified[p] = now - i * 1_800_000;
+  }
+  return memoryVault(files, { modified, folders: ['Inbox', 'Work', 'Ideas'] });
+}
+
+/** A line of a note's text for Home, like shadow-core's `home::preview` (simplified). */
+export function previewOf(text: string, title: string): string {
+  const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const out: string[] = [];
+  let first = true;
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    if (!line) continue;
+    const clean = line
+      .replace(/^(?:[#>]+|[-*+] |\[[ xX]\]|\d+[.)] )+\s*/g, '')
+      .replace(/^(?:\[[ xX]\]\s*)/, '')
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/==|[*_`~]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!clean) continue;
+    if (first && line.startsWith('#') && norm(clean) === norm(title)) {
+      first = false;
+      continue;
+    }
+    first = false;
+    out.push(clean);
+    if (out.join(', ').length >= 140) break;
+  }
+  let s = '';
+  for (const part of out) s += s ? (/[.!?:;]$/.test(s) ? ' ' : ', ') + part : part;
+  return s.length > 140 ? s.slice(0, 140).trimEnd() + '…' : s;
+}
 
 // Paths the app itself changed in the last few seconds. The folder watch reports
 // those changes too, a moment later; this tells them apart from an agent's.
