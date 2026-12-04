@@ -2,6 +2,7 @@
     <string name="app_name">shadow notes</string>
     <string name="main_activity_title">shadow notes</string>
     <string name="share_label">Save to shadow notes</string>
+    <string name="scan_prompt">Point the camera at the QR code on your other device</string>
     <!-- Launcher shortcuts (plan M9) -->
     <string name="shortcut_new">New note</string>
     <string name="shortcut_search">Search</string>

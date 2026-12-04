@@ -6,11 +6,16 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- Only to scan another device's pairing QR code; typing the code works too. -->
+    <uses-permission android:name="android.permission.CAMERA" />
     <!-- No storage permission: the notes folder is one the person picks through
          Android's folder picker (Storage Access Framework), so the app needs no
          "All files access". -->
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- Scanning is optional (a code can be typed), so Play doesn't hide the app from
+         devices without a camera. -->
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <uses-feature android:name="android.hardware.wifi" android:required="false" />
 
     <application
@@ -96,5 +101,10 @@
                 android:value="androidx.startup"
                 tools:node="remove" />
         </provider>
+        <!-- ZXing's scanner screen (Sync › Scan): turns with the phone, as the app does. -->
+        <activity
+            android:name="com.journeyapps.barcodescanner.CaptureActivity"
+            android:screenOrientation="fullSensor"
+            tools:replace="screenOrientation" />
     </application>
 </manifest>

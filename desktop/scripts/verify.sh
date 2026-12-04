@@ -934,6 +934,128 @@ m9() {
   done
 }
 
+# bundletool, from its GitHub releases (pinned), into out/.tools/.
+bundletool_version=1.18.2
+bundletool() {
+  local jar="$repo/out/.tools/bundletool-$bundletool_version.jar"
+  if [ ! -s "$jar" ]; then
+    mkdir -p "$repo/out/.tools"
+    curl -fsSL -o "$jar" "https://github.com/google/bundletool/releases/download/$bundletool_version/bundletool-all-$bundletool_version.jar" || { rm -f "$jar"; return 127; }
+  fi
+  java -jar "$jar" "$@"
+}
+
+m10() {
+  # 1. Plan: npm run tauri android build -- --aab succeeds. Release build, every ABI
+  # (Tauri's default for --aab), signed with the release key from the environment.
+  local aab=""
+  if [ -z "${ANDROID_HOME:-}" ] || [ -z "${NDK_HOME:-}" ]; then
+    skip "npm run tauri android build -- --aab" "no Android SDK/NDK here"; return
+  fi
+  local mark="$out/.build-start"; touch "$mark"
+  if run android-aab bash -c "cd '$desk' && npm run tauri android build -- --aab"; then
+    aab=$(find "$android/app/build/outputs/bundle" -name '*.aab' -newer "$mark" | head -n 1)
+    if [ -n "$aab" ]; then
+      cp "$aab" "$out/shadow-notes.aab"; aab="$out/shadow-notes.aab"
+      pass "npm run tauri android build -- --aab ($(du -h "$aab" | cut -f1))"
+    else fail "npm run tauri android build -- --aab" "build said OK but no .aab was written"; return; fi
+  else
+    fail "npm run tauri android build -- --aab" "see android-aab.log"; return
+  fi
+
+  # Extra (C9): the bundle is signed with the release key, the one Play App Signing
+  # must keep as the app signing key.
+  keytool -printcert -jarfile "$aab" > "$out/aab-cert.log" 2>&1
+  local got; got=$(grep -m1 -oE 'SHA256: [0-9A-F:]+' "$out/aab-cert.log" | cut -d' ' -f2 | tr -d ':')
+  if [ "$got" = "$release_cert" ]; then pass "keytool -printcert -jarfile: the AAB is signed with the release key (6E:79…63:D4)"
+  else fail "AAB signed with the release key" "got ${got:-no signature}"; fi
+
+  # 2. Plan: bundletool validate --bundle $AAB passes.
+  if run bundletool-validate bundletool validate --bundle "$aab"; then pass "bundletool validate --bundle \$AAB ($bundletool_version)"
+  else fail "bundletool validate --bundle \$AAB" "see bundletool-validate.log"; fi
+
+  # 3. Plan: bundletool dump manifest | grep -E "MANAGE_EXTERNAL_STORAGE|targetSdkVersion"
+  # shows no MANAGE permission and target 36.
+  if bundletool dump manifest --bundle "$aab" > "$out/aab-manifest.xml" 2> "$out/bundletool-dump.log"; then
+    grep -E "MANAGE_EXTERNAL_STORAGE|targetSdkVersion" "$out/aab-manifest.xml" | tee "$out/aab-manifest-grep.log"
+    if grep -q MANAGE_EXTERNAL_STORAGE "$out/aab-manifest-grep.log"; then fail "bundletool dump manifest: no MANAGE_EXTERNAL_STORAGE" "it is there"
+    else pass "bundletool dump manifest: no MANAGE_EXTERNAL_STORAGE"; fi
+    if grep -qE 'targetSdkVersion="36"' "$out/aab-manifest-grep.log"; then pass "bundletool dump manifest: targetSdkVersion=\"36\""
+    else fail "bundletool dump manifest: targetSdkVersion 36" "$(grep -oE 'targetSdkVersion="[0-9]+"' "$out/aab-manifest-grep.log")"; fi
+    grep -oE '(minSdkVersion|versionCode|versionName)="[^"]*"' "$out/aab-manifest.xml" | tr '\n' ' '; echo
+    grep -oE 'uses-permission android:name="[^"]*"' "$out/aab-manifest.xml" | sed 's/.*name=//' | tr '\n' ' '; echo
+    # Extra: no camera is required (scanning a pairing QR code is optional), so Play
+    # doesn't hide the app from devices without one.
+    grep -E '<uses-feature' "$out/aab-manifest.xml" | sed 's/^ *//'
+    if grep -E '<uses-feature' "$out/aab-manifest.xml" | grep -E 'hardware\.camera' | grep -vq 'required="false"'; then
+      fail "bundletool dump manifest: no camera feature is required" "see aab-manifest.xml"
+    else pass "bundletool dump manifest: no camera feature is required (QR scanning is optional)"; fi
+  else
+    fail "bundletool dump manifest" "see bundletool-dump.log"
+  fi
+
+  # Extra (C8, Rohit 2026-12-04): Data safety says no data collected, so no Google ML
+  # Kit or Play services code (it sends Google diagnostics) is in the bundle. The QR
+  # scanner is ZXing, which works on the phone alone.
+  local gms; gms=$(unzip -p "$aab" 'base/dex/*.dex' | grep -acE 'Lcom/google/mlkit/|Lcom/google/android/gms/|Lcom/google/firebase/')
+  if [ "$gms" = 0 ]; then pass "no ML Kit, Play services or Firebase classes in the AAB's dex (QR scanning is ZXing, on the phone)"
+  else fail "no ML Kit, Play services or Firebase classes in the AAB" "$gms dex matches"; fi
+
+  # 4. Plan: llvm-readelf -l on each .so shows Align 0x4000 (16 KB pages): every LOAD
+  # segment of every native library, in every ABI.
+  local readelf; readelf=$(ls "$NDK_HOME"/toolchains/llvm/prebuilt/*/bin/llvm-readelf 2>/dev/null | head -n 1)
+  if [ -z "$readelf" ]; then skip "llvm-readelf -l on each .so" "no llvm-readelf in the NDK"
+  else
+    rm -rf "$out/.so" && mkdir -p "$out/.so" && (cd "$out/.so" && unzip -q -o "$aab" 'base/lib/*')
+    local n=0 bad=0 so abi aligns
+    : > "$out/readelf.log"
+    for so in "$out"/.so/base/lib/*/*.so; do
+      [ -f "$so" ] || continue
+      abi=$(basename "$(dirname "$so")")
+      "$readelf" -lW "$so" >> "$out/readelf.log" 2>&1
+      aligns=$("$readelf" -lW "$so" | awk '$1 == "LOAD" { print $NF }' | sort -u | tr '\n' ' ')
+      echo "  $abi/$(basename "$so"): LOAD Align $aligns"
+      n=$((n + 1))
+      if [ "$aligns" = "0x4000 " ]; then pass "  llvm-readelf -l $abi/$(basename "$so"): Align 0x4000"
+      else fail "  llvm-readelf -l $abi/$(basename "$so")" "Align $aligns"; bad=$((bad + 1)); fi
+    done
+    if [ "$n" -gt 0 ] && [ "$bad" = 0 ]; then pass "llvm-readelf -l: all $n .so files ($(ls "$out"/.so/base/lib | tr '\n' ' ')) are 16 KB aligned"
+    elif [ "$n" = 0 ]; then fail "llvm-readelf -l on each .so" "no .so in the AAB"; fi
+    rm -rf "$out/.so"
+  fi
+
+  # Extra, on this job's emulator: the AAB installs the way Play would serve it (the
+  # split APKs for this device, from bundletool) and the app opens without a crash.
+  if ! device; then skip "the AAB installs and opens on the emulator" "no device on adb"; return; fi
+  echo "Device: $label"
+  adb uninstall "$pkg" > /dev/null 2>&1
+  adb uninstall "$pkg.test" > /dev/null 2>&1
+  rm -f "$out/device.apks"
+  if run build-apks bundletool build-apks --bundle "$aab" --output "$out/device.apks" --connected-device --adb "$(command -v adb)" \
+       --ks "$ANDROID_KEYSTORE_FILE" --ks-pass "pass:$ANDROID_KEYSTORE_PASSWORD" --ks-key-alias "$ANDROID_KEY_ALIAS" --key-pass "pass:$ANDROID_KEY_PASSWORD" \
+     && run install-apks bundletool install-apks --apks "$out/device.apks" --adb "$(command -v adb)"; then
+    local splits; splits=$(unzip -l "$out/device.apks" | grep -oE 'splits/[^ ]+\.apk' | tr '\n' ' ')
+    pass "bundletool build-apks --connected-device + install-apks ($splits)"
+    adb shell pm path "$pkg" | tee "$out/pm-path.log"
+    adb shell dumpsys package "$pkg" | grep -m2 -oE "versionCode=[0-9]+ minSdk=[0-9]+ targetSdk=[0-9]+|versionName=[^ ]+" | tr '\n' ' '; echo
+    adb shell "rm -rf /sdcard/Documents/Shadow"
+    adb logcat -c
+    adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
+    sleep 8
+    adb exec-out screencap -p > "$out/$label-1-first-start.png"
+    adb logcat -d > "$out/logcat.txt"
+    if grep -E "FATAL EXCEPTION" -A5 "$out/logcat.txt" | grep -q "$pkg" || grep -qE "Fatal signal|UnsatisfiedLink" "$out/logcat.txt"; then
+      fail "the app from the AAB opens without crashing" "see logcat.txt"
+      grep -E "FATAL EXCEPTION|Fatal signal|UnsatisfiedLink" -A5 "$out/logcat.txt" | head -n 40
+    elif adb shell dumpsys activity activities | grep -m1 -E "topResumedActivity|mResumedActivity" | grep -q "$pkg"; then
+      pass "the app from the AAB opens without crashing (screenshot $label-1-first-start.png)"
+    else fail "the app from the AAB opens" "not in front after 8 s; see logcat.txt"; fi
+    adb uninstall "$pkg" > /dev/null 2>&1
+  else
+    fail "bundletool build-apks --connected-device + install-apks" "see build-apks.log and install-apks.log"
+  fi
+}
+
 finish() {
   echo >> "$results"
   echo "$M: $passed passed, $failed failed, $skipped skipped" | tee -a "$results"
@@ -953,6 +1075,7 @@ for M in "$@"; do
     M7) begin M7; m7 ;;
     M8) begin M8; m8 ;;
     M9) begin M9; m9 ;;
+    M10) begin M10; m10 ;;
     *) echo "No checks written for $M yet."; exit 2 ;;
   esac
   finish || status=1
