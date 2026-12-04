@@ -384,7 +384,7 @@ class M9ShortcutTest {
      */
     private fun findInAppList(): UiObject2 {
         val pkg = launcherPkg()
-        val me = By.text("shadow notes").pkg(pkg)
+        val me = By.text("shadow").pkg(pkg)
         Log.i(TAG, "  launcher: $pkg")
         val w = device.displayWidth
         val h = device.displayHeight
@@ -417,7 +417,7 @@ class M9ShortcutTest {
             lowest()?.let { return it }
         }
         shot("missing-app-in-launcher")
-        fail("shadow notes is not in the launcher's app list (launcher ${launcherPkg()}, UiDevice says ${device.launcherPackageName})")
+        fail("shadow is not in the launcher's app list (launcher ${launcherPkg()}, UiDevice says ${device.launcherPackageName})")
         throw IllegalStateException()
     }
 

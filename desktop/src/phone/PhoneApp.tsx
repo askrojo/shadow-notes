@@ -8,7 +8,7 @@
 // it never clears the note in the right pane.
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ExternalLink, Folder, FolderOpen, FolderPlus, Inbox, Menu, NotebookText, Plus, RefreshCw, RotateCcw, Settings, Trash2 } from 'lucide-react';
+import { ArrowLeft, Check, ExternalLink, Folder, FolderInput, FolderOpen, FolderPlus, Inbox, Menu, MoreVertical, NotebookText, Plus, RefreshCw, RotateCcw, Settings, Trash2 } from 'lucide-react';
 import { vault, openLink, type HomeData, type HomeRow, type Trashed } from '../vault';
 import { onBack, onShare, onLeave, saveShare, reportFirstRow, reportUi, haptic, mark, appVersion } from '../android';
 import { chooseTheme, themeChoice, type ThemeChoice } from '../theme';
@@ -35,7 +35,12 @@ const SyncPanel = lazy(() => import('../SyncPanel').then((m) => ({ default: m.Sy
 
 type Open = { path: string; focus: 'title' | 'body'; session: number };
 type Snack = { id: number; text: string; undo?: () => void };
-type Sheet = { kind: 'newFolder' } | { kind: 'deleteFolder'; folder: FolderInfo } | { kind: 'emptyTrash' };
+type Sheet =
+  | { kind: 'newFolder' }
+  | { kind: 'deleteFolder'; folder: FolderInfo }
+  | { kind: 'emptyTrash' }
+  /** A note's actions: from a long press on its row, or ⋮ in the open note. */
+  | { kind: 'note'; path: string; step: 'menu' | 'move' };
 type Panel = 'trash' | 'settings' | 'sync';
 
 function useWindowSize(): { width: number; height: number } {
@@ -277,6 +282,30 @@ export default function PhoneApp() {
       void refresh();
     } catch (e) {
       say(String(e));
+    }
+  };
+
+  const moveNote = async (path: string, folder: string) => {
+    setSheet(null);
+    if (parentOf(path) === folder) return;
+    try {
+      if (open?.path === path) await flush();
+      fresh.current.delete(path);
+      const to = await vault.move(path, folder);
+      haptic('confirm');
+      setOpen((o) => (o && o.path === path ? { ...o, path: to } : o));
+      await refresh();
+      say(`Moved “${titleOf(path)}” to ${folder}.`, async () => {
+        try {
+          const back = await vault.move(to, parentOf(path));
+          setOpen((o) => (o && o.path === to ? { ...o, path: back } : o));
+          await refresh();
+        } catch (e) {
+          say(`Couldn't move it back: ${String(e)}`);
+        }
+      });
+    } catch (e) {
+      say(`Couldn't move it: ${String(e)}`);
     }
   };
 
@@ -643,7 +672,7 @@ export default function PhoneApp() {
           )}
         </div>
       ) : (
-        <NoteList key={`list:${filter}`} rows={shown} now={now} tags={!filter} selected={twoPane ? open?.path ?? null : null} onOpen={(p) => void openNote(p)} onTrash={(p) => void trashNote(p)} />
+        <NoteList key={`list:${filter}`} rows={shown} now={now} tags={!filter} selected={twoPane ? open?.path ?? null : null} onOpen={(p) => void openNote(p)} onTrash={(p) => void trashNote(p)} onMenu={(p) => setSheet({ kind: 'note', path: p, step: 'menu' })} />
       )}
       <button className={`ph-fab${snack ? ' lifted' : ''}`} onClick={() => void newNote()} aria-label="New note">
         <Plus />
@@ -682,6 +711,9 @@ export default function PhoneApp() {
           })()}
         </span>
         <span className={`ph-saved ${save}`}>{save === 'saved' ? 'Saved' : save === 'saving' ? 'Saving…' : 'Not saved'}</span>
+        <button className="ph-icon" aria-label="Note actions" data-test="note-menu" onClick={() => setSheet({ kind: 'note', path: open.path, step: 'menu' })}>
+          <MoreVertical />
+        </button>
       </header>
       <Suspense fallback={<div className="empty" />}>
         <NoteEditor
@@ -826,6 +858,50 @@ export default function PhoneApp() {
                 </div>
               </>
             )}
+            {sheet.kind === 'note' && sheet.step === 'menu' && (
+              <>
+                <b className="ph-stitle">{titleOf(sheet.path)}</b>
+                <div className="ph-acts">
+                  <button className="ph-act" onClick={() => setSheet({ ...sheet, step: 'move' })}>
+                    <FolderInput />
+                    Move to folder
+                  </button>
+                  <button
+                    className="ph-act danger"
+                    onClick={() => {
+                      setSheet(null);
+                      void trashNote(sheet.path);
+                    }}
+                  >
+                    <Trash2 />
+                    Move to Trash
+                  </button>
+                </div>
+                <button className="ph-btn ghost" onClick={() => setSheet(null)}>
+                  Cancel
+                </button>
+              </>
+            )}
+            {sheet.kind === 'note' && sheet.step === 'move' && (
+              <>
+                <b className="ph-stitle">Move “{titleOf(sheet.path)}” to</b>
+                <div className="ph-acts ph-acts-scroll">
+                  {folders.map((f) => {
+                    const here = parentOf(sheet.path) === f.path;
+                    return (
+                      <button key={f.path} className={`ph-act${here ? ' here' : ''}`} disabled={here} onClick={() => void moveNote(sheet.path, f.path)}>
+                        {isInbox(f.path) ? <Inbox /> : <Folder />}
+                        {f.name}
+                        {here && <Check className="end" />}
+                      </button>
+                    );
+                  })}
+                </div>
+                <button className="ph-btn ghost" onClick={() => setSheet({ ...sheet, step: 'menu' })}>
+                  Back
+                </button>
+              </>
+            )}
             {sheet.kind === 'emptyTrash' && (
               <>
                 <b>Empty Trash?</b>
@@ -946,6 +1022,7 @@ function NoteList({
   selected,
   onOpen,
   onTrash,
+  onMenu,
 }: {
   rows: HomeRow[];
   now: number;
@@ -953,6 +1030,7 @@ function NoteList({
   selected: string | null;
   onOpen: (path: string) => void;
   onTrash: (path: string) => void;
+  onMenu: (path: string) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ top: 0, height: 800 });
@@ -988,7 +1066,7 @@ function NoteList({
               {it.label}
             </div>
           ) : (
-            <NoteRow key={it.key} item={it} now={now} selected={selected === it.row.path} onOpen={onOpen} onTrash={onTrash} />
+            <NoteRow key={it.key} item={it} now={now} selected={selected === it.row.path} onOpen={onOpen} onTrash={onTrash} onMenu={onMenu} />
           ),
         )}
       </div>
@@ -996,40 +1074,63 @@ function NoteList({
   );
 }
 
-/** A note on Home. Swipe it left to send it to Trash. */
+/**
+ * A note on Home. Swipe it left or right to send it to Trash (like Google
+ * Messages); press and hold it for Move to folder and Move to Trash.
+ */
 function NoteRow({
   item,
   now,
   selected,
   onOpen,
   onTrash,
+  onMenu,
 }: {
   item: Extract<Item, { kind: 'row' }>;
   now: number;
   selected: boolean;
   onOpen: (path: string) => void;
   onTrash: (path: string) => void;
+  onMenu: (path: string) => void;
 }) {
   const { row, tag } = item;
   const el = useRef<HTMLDivElement>(null);
-  const start = useRef<{ x: number; y: number; id: number; swiping: boolean } | null>(null);
+  const start = useRef<{ x: number; y: number; t: number; id: number; swiping: boolean; edge: boolean } | null>(null);
+  /** The last few moves, for how fast the finger was going when it let go. */
+  const last = useRef<{ x: number; t: number }>({ x: 0, t: 0 });
   const moved = useRef(false);
+  const held = useRef(false);
+  const hold = useRef<number | undefined>(undefined);
+  const past = useRef(false);
   const [dx, setDx] = useState(0);
-  const [gone, setGone] = useState(false);
+  const [gone, setGone] = useState<0 | 1 | -1>(0);
+  const stopHold = () => window.clearTimeout(hold.current);
   const reset = () => {
+    stopHold();
     start.current = null;
+    past.current = false;
     setDx(0);
   };
+  const menu = () => {
+    stopHold();
+    if (held.current || gone) return;
+    held.current = true;
+    start.current = null;
+    setDx(0);
+    haptic('long');
+    onMenu(row.path);
+  };
+  const side = dx > 0 ? 'right' : 'left';
   return (
     <div className="ph-slot" style={{ top: item.top, height: item.height }} role="listitem">
-      <div className="ph-swipe-bg" aria-hidden>
+      <div className={`ph-swipe-bg ${gone ? (gone > 0 ? 'right' : 'left') : side}`} aria-hidden>
         <Trash2 />
         Trash
       </div>
       <div
         ref={el}
         className={`ph-row${selected ? ' sel' : ''}${start.current?.swiping ? ' dragging' : ''}${gone ? ' gone' : ''}`}
-        style={{ transform: gone ? 'translateX(-110%)' : dx ? `translateX(${dx}px)` : undefined }}
+        style={{ transform: gone ? `translateX(${gone * 110}%)` : dx ? `translateX(${dx}px)` : undefined }}
         tabIndex={0}
         role="button"
         aria-label={`${titleOf(row.path)}${tag ? `, in ${tag}` : ''}`}
@@ -1037,7 +1138,14 @@ function NoteRow({
         onPointerDown={(e) => {
           if (e.button !== 0) return;
           moved.current = false;
-          start.current = { x: e.clientX, y: e.clientY, id: e.pointerId, swiping: false };
+          held.current = false;
+          past.current = false;
+          // Android's Back gesture owns the left edge: no swipe starts there.
+          const edge = e.clientX < 24;
+          start.current = { x: e.clientX, y: e.clientY, t: e.timeStamp, id: e.pointerId, swiping: false, edge };
+          last.current = { x: e.clientX, t: e.timeStamp };
+          stopHold();
+          hold.current = window.setTimeout(menu, 500);
         }}
         onPointerMove={(e) => {
           const s = start.current;
@@ -1045,38 +1153,65 @@ function NoteRow({
           const ddx = e.clientX - s.x;
           const ddy = e.clientY - s.y;
           if (!s.swiping) {
-            if (Math.abs(ddx) > 10 || Math.abs(ddy) > 10) moved.current = true;
-            if (ddx < -12 && Math.abs(ddx) > Math.abs(ddy) * 1.5) {
+            if (Math.abs(ddx) > 10 || Math.abs(ddy) > 10) {
+              moved.current = true;
+              stopHold();
+            }
+            if (!s.edge && Math.abs(ddx) > 12 && Math.abs(ddx) > Math.abs(ddy) * 1.5) {
               s.swiping = true;
               el.current?.setPointerCapture(e.pointerId);
-            } else if (Math.abs(ddy) > 12 || ddx > 12) {
+            } else if (Math.abs(ddy) > 12 || (s.edge && Math.abs(ddx) > 12)) {
               start.current = null;
               return;
             } else return;
           }
-          setDx(Math.min(0, ddx));
+          const w = el.current?.offsetWidth ?? 360;
+          const over = Math.abs(ddx) > w * 0.35;
+          if (over !== past.current) {
+            past.current = over;
+            if (over) haptic('tick');
+          }
+          last.current = { x: e.clientX, t: e.timeStamp };
+          setDx(ddx);
         }}
-        onPointerUp={() => {
+        onPointerUp={(e) => {
+          stopHold();
           const s = start.current;
           if (s?.swiping) {
             const w = el.current?.offsetWidth ?? 360;
-            if (dx < -w * 0.35) {
-              setGone(true);
+            const dt = Math.max(1, e.timeStamp - last.current.t);
+            const speed = (e.clientX - last.current.x) / dt;
+            const fling = Math.abs(dx) > w * 0.15 && Math.abs(speed) > 0.5 && Math.sign(speed) === Math.sign(dx);
+            if (Math.abs(dx) > w * 0.35 || fling) {
+              setGone(dx > 0 ? 1 : -1);
               window.setTimeout(() => onTrash(row.path), 160);
             } else setDx(0);
             start.current = null;
+            past.current = false;
             return;
           }
           start.current = null;
         }}
         onPointerCancel={reset}
+        onPointerLeave={() => {
+          if (!start.current?.swiping) stopHold();
+        }}
+        onContextMenu={(e) => {
+          // Android's long press: our menu, not the system's text selection.
+          e.preventDefault();
+          if (!start.current?.swiping && !moved.current) menu();
+        }}
         onClick={() => {
-          if (moved.current || gone) return;
+          if (moved.current || held.current || gone) return;
           onOpen(row.path);
         }}
         onKeyDown={(e) => {
           if (e.key === 'Enter') onOpen(row.path);
           if (e.key === 'Delete') onTrash(row.path);
+          if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+            e.preventDefault();
+            onMenu(row.path);
+          }
         }}
       >
         <div className="t">

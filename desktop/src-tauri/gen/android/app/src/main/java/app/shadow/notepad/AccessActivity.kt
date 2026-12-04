@@ -221,13 +221,15 @@ class AccessActivity : ComponentActivity() {
         if (pair) next.putExtra(MainActivity.PAIR, true)
         next.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         startActivity(next)
-        // A quick fade from the splash into the app, not the system's slide between
-        // two screens (Rohit: the slide on opening felt abrupt). Set right after
-        // startActivity, where every Android version takes it; Android 14+ also
-        // takes it from MainActivity (overrideActivityTransition).
-        @Suppress("DEPRECATION")
-        overridePendingTransition(R.anim.shadow_fade_in, R.anim.shadow_hold)
+        // No animation for the hand-over: Home appears in place of the splash, within
+        // the app's own task (see the manifest).
+        if (android.os.Build.VERSION.SDK_INT >= 34) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+        }
         finish()
+        @Suppress("DEPRECATION")
+        overridePendingTransition(0, 0)
     }
 
     companion object {

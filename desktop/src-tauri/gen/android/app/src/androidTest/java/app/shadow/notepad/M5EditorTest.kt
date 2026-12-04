@@ -301,7 +301,7 @@ class M5EditorTest {
         val before = notes()
         Log.i(TAG, "new note: $made; ls: $before")
         assertTrue("the new note is not in the folder", made in before)
-        // The title is selected: typing replaces it.
+        // The cursor is in the empty title (its name is the placeholder): typing names it.
         type("Trip plan")
         Thread.sleep(1_500)
         assertEquals("renamed while the title was being typed: ${diff(before, notes())}", before, notes())

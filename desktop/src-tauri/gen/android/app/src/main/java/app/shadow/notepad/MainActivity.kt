@@ -127,10 +127,6 @@ class MainActivity : TauriActivity() {
             finish()
             return
         }
-        // Opening fades in over the splash instead of sliding (see AccessActivity.open).
-        if (android.os.Build.VERSION.SDK_INT >= 34) {
-            overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, R.anim.shadow_fade_in, R.anim.shadow_hold)
-        }
         shell.onCreate()
         // Background sync can be scheduled once Home is up; it needn't hold up the start.
         val app = applicationContext
@@ -156,6 +152,12 @@ class MainActivity : TauriActivity() {
             startActivity(Intent(this, AccessActivity::class.java).putExtra(AccessActivity.LOST, true))
             finish()
         }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Back from the photo picker or another app: the keyboard may have gone.
+        if (hasFocus) shell.refreshInsets()
     }
 
     override fun onPause() {
