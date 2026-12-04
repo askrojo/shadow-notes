@@ -74,6 +74,20 @@ export default function PhoneApp() {
   const [drawer, setDrawer] = useState(false);
   const [open, setOpen] = useState<Open | null>(null);
   const [panel, setPanel] = useState<Panel | null>(null);
+  /** The panel just closed, kept a moment so it can fade out instead of vanishing. */
+  const [leaving, setLeaving] = useState<Panel | null>(null);
+  const lastPanel = useRef<Panel | null>(null);
+  useEffect(() => {
+    const was = lastPanel.current;
+    lastPanel.current = panel;
+    if (!was || was === panel || was === 'sync') return;
+    setLeaving(was);
+    const t = window.setTimeout(() => setLeaving((l) => (l === was ? null : l)), 160);
+    return () => window.clearTimeout(t);
+  }, [panel]);
+  /** Screens fade in as they change, but not on the way in: the first screen (and
+      the saved one shown before it) must not blink. */
+  const [motion, setMotion] = useState(false);
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
   /** The open note came from search (one pane): Back from it goes back to the results. */
@@ -84,6 +98,17 @@ export default function PhoneApp() {
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [save, setSave] = useState<SaveState>('saved');
   const [syncState, setSyncState] = useState<SyncStatus | null>(null);
+  useEffect(() => {
+    if (!data || motion) return;
+    const t = window.setTimeout(() => setMotion(true), 600);
+    return () => window.clearTimeout(t);
+  }, [data, motion]);
+  // Sync devices opens at once the first time too: its code loads while the app is idle.
+  useEffect(() => {
+    if (!data) return;
+    const t = window.setTimeout(() => void import('../SyncPanel').catch(() => undefined), 1500);
+    return () => window.clearTimeout(t);
+  }, [!data]);
   const editorRef = useRef<EditorHandle | null>(null);
   /** New notes nobody has written in yet: removed again when left empty. */
   const fresh = useRef<Set<string>>(new Set());
@@ -604,7 +629,7 @@ export default function PhoneApp() {
       ) : !data ? (
         <div className="ph-list" aria-busy />
       ) : shown.length === 0 ? (
-        <div className="ph-empty" data-test="empty">
+        <div className="ph-empty ph-swap" data-test="empty" key={`empty:${filter}`}>
           {filter ? (
             <>
               <b>Nothing in {filter} yet</b>
@@ -618,7 +643,7 @@ export default function PhoneApp() {
           )}
         </div>
       ) : (
-        <NoteList rows={shown} now={now} tags={!filter} selected={twoPane ? open?.path ?? null : null} onOpen={(p) => void openNote(p)} onTrash={(p) => void trashNote(p)} />
+        <NoteList key={`list:${filter}`} rows={shown} now={now} tags={!filter} selected={twoPane ? open?.path ?? null : null} onOpen={(p) => void openNote(p)} onTrash={(p) => void trashNote(p)} />
       )}
       <button className={`ph-fab${snack ? ' lifted' : ''}`} onClick={() => void newNote()} aria-label="New note">
         <Plus />
@@ -684,7 +709,7 @@ export default function PhoneApp() {
   ) : null;
 
   return (
-    <div className={`ph mobile ph-${wc}${short ? ' ph-short' : ''}`} ref={rootRef}>
+    <div className={`ph mobile ph-${wc}${short ? ' ph-short' : ''}${motion ? ' ph-motion' : ''}`} ref={rootRef}>
       {/* One tree for both layouts, the note always in the second slot: when the
           window turns between one pane and two (a phone on its side, split screen),
           the open note stays mounted, with its cursor, scroll and undo (plan W7). */}
@@ -701,9 +726,10 @@ export default function PhoneApp() {
         ) : null}
       </div>
 
-      {panel === 'trash' && <TrashPanel now={now} onClose={() => setPanel(null)} onChanged={() => void refresh()} onEmpty={() => setSheet({ kind: 'emptyTrash' })} say={say} />}
-      {panel === 'settings' && (
+      {(panel === 'trash' || leaving === 'trash') && <TrashPanel leaving={panel !== 'trash'} now={now} onClose={() => setPanel(null)} onChanged={() => void refresh()} onEmpty={() => setSheet({ kind: 'emptyTrash' })} say={say} />}
+      {(panel === 'settings' || leaving === 'settings') && (
         <SettingsPanel
+          leaving={panel !== 'settings'}
           onClose={() => setPanel(null)}
           say={say}
           beforeChange={async () => {
@@ -1065,12 +1091,14 @@ function NoteRow({
 }
 
 function TrashPanel({
+  leaving,
   now,
   onClose,
   onChanged,
   onEmpty,
   say,
 }: {
+  leaving?: boolean;
   now: number;
   onClose: () => void;
   onChanged: () => void;
@@ -1116,7 +1144,7 @@ function TrashPanel({
       (e) => say(`Couldn't restore: ${String(e)}`),
     );
   return (
-    <div className="ph-panel" role="dialog" aria-label="Trash" data-test="trash">
+    <div className={`ph-panel${leaving ? ' leaving' : ''}`} role="dialog" aria-label="Trash" data-test={leaving ? undefined : 'trash'} aria-hidden={leaving || undefined}>
       <header className="ph-ebar">
         <button className="ph-icon" aria-label="Back" onClick={onClose}>
           <ArrowLeft />
@@ -1166,11 +1194,13 @@ function TrashPanel({
 }
 
 function SettingsPanel({
+  leaving,
   onClose,
   say,
   beforeChange,
   onChanged,
 }: {
+  leaving?: boolean;
   onClose: () => void;
   say: (t: string) => void;
   beforeChange: () => Promise<void>;
@@ -1213,7 +1243,7 @@ function SettingsPanel({
     ['dark', 'Dark'],
   ];
   return (
-    <div className="ph-panel" role="dialog" aria-label="Settings" data-test="settings">
+    <div className={`ph-panel${leaving ? ' leaving' : ''}`} role="dialog" aria-label="Settings" data-test={leaving ? undefined : 'settings'} aria-hidden={leaving || undefined}>
       <header className="ph-ebar">
         <button className="ph-icon" aria-label="Back" onClick={onClose}>
           <ArrowLeft />

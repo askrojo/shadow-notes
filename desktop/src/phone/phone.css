@@ -249,3 +249,23 @@ html.ime .ph-short .ph-fab { display: none; }
 .ph-pill svg { width: 18px; height: 18px; margin-right: 6px; }
 .ph-pill:disabled { opacity: 0.6; }
 .ph-li .tx + * { margin-left: 10px; }
+
+/* Motion: one short fade-and-rise for whatever comes in (a panel, search, a note),
+   a plain fade for Home coming back and for a folder's list, and a quicker fade
+   out for a panel that closes. Only once the app is up (.ph-motion), so the first
+   screen never blinks. Android 11 (Chrome 83) has no separate translate, so a
+   centred panel has its own keyframes. */
+.ph-motion .ph-panel, .ph-motion .ph-searching, .ph-motion .ph-solo > .ph-editor { animation: ph-enter 0.2s cubic-bezier(0.2, 0, 0, 1) both; }
+.ph-motion .ph-solo > .ph-home, .ph-motion .ph-list[data-test=list], .ph-motion .ph-swap { animation: ph-fade 0.18s ease-out both; }
+.ph-motion .ph-pane-note > .ph-editor { animation: ph-fade 0.16s ease-out both; }
+.ph-panel.leaving, .ph-motion .ph-panel.leaving { animation: ph-leave 0.15s ease-in both; pointer-events: none; }
+.ph-motion.ph-medium .ph-panel, .ph-motion.ph-expanded .ph-panel { animation-name: ph-enter-mid; }
+.ph-motion.ph-medium .ph-panel.leaving, .ph-motion.ph-expanded .ph-panel.leaving { animation-name: ph-leave-mid; }
+@keyframes ph-enter { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes ph-leave { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(8px); } }
+@keyframes ph-enter-mid { from { opacity: 0; transform: translate(-50%, 12px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes ph-leave-mid { from { opacity: 1; transform: translate(-50%, 0); } to { opacity: 0; transform: translate(-50%, 8px); } }
+@keyframes ph-fade { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .ph-motion .ph-panel, .ph-motion .ph-searching, .ph-motion .ph-editor, .ph-motion .ph-home, .ph-motion .ph-list, .ph-motion .ph-swap, .ph-panel.leaving { animation: none !important; }
+}

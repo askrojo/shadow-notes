@@ -221,9 +221,13 @@ class AccessActivity : ComponentActivity() {
         if (pair) next.putExtra(MainActivity.PAIR, true)
         next.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         startActivity(next)
-        finish()
+        // A quick fade from the splash into the app, not the system's slide between
+        // two screens (Rohit: the slide on opening felt abrupt). Set right after
+        // startActivity, where every Android version takes it; Android 14+ also
+        // takes it from MainActivity (overrideActivityTransition).
         @Suppress("DEPRECATION")
-        overridePendingTransition(0, 0)
+        overridePendingTransition(R.anim.shadow_fade_in, R.anim.shadow_hold)
+        finish()
     }
 
     companion object {
