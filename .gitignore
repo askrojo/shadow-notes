@@ -6,3 +6,6 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Results of scripts/verify.sh (desktop/scripts), and built APKs
+out/

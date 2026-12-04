@@ -1,6 +1,7 @@
 name: Release
 
-# Builds the Windows installer and publishes it as a GitHub release of this repo.
+# Builds the Windows installer and publishes it as a GitHub release of this repo,
+# then builds the Android APK (android.yml) and attaches it to the same release.
 #
 # Start a release by pushing a tag:   git tag v1.0.1 && git push origin v1.0.1
 # or run this workflow by hand from the Actions tab and type a version.
@@ -25,6 +26,8 @@ concurrency: release
 jobs:
   windows:
     runs-on: windows-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
     defaults:
       run:
         working-directory: desktop
@@ -47,7 +50,9 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: desktop/package-lock.json
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: desktop/src-tauri
@@ -93,11 +98,23 @@ jobs:
         working-directory: out
         run: |
           cat > notes.md <<EOF
-          **shadow notes $V** for Windows 10 and 11.
+          **shadow notes $V** for Windows 10 and 11, and Android 8 or newer.
 
-          Download **shadow-notes-setup.exe** below and run it. If Windows says "Windows protected your PC", click **More info**, then **Run anyway**.
+          **Windows:** download **shadow-notes-setup.exe** below and run it. If Windows says "Windows protected your PC", click **More info**, then **Run anyway**.
+
+          **Android:** open this page on your phone, download **shadow-notes.apk** and open it. Android asks once to allow installs from your browser. (The APK appears here a few minutes after the Windows installer.)
+
+          To keep notes in step between your computer and phone, open **Sync devices** in the sidebar on both and pair them. Notes go straight between your devices over your own Wi-Fi, never through the internet.
 
           More at https://shadownotes.co
           EOF
           gh release create "v$V" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "${TITLE:-shadow notes $V}" --notes-file notes.md \
             shadow-notes-setup.exe "shadow-notes-$V-setup.exe" SHA256SUMS.txt
+
+  android:
+    needs: windows
+    uses: ./.github/workflows/android.yml
+    with:
+      version: ${{ needs.windows.outputs.version }}
+      release: true
+    secrets: inherit

@@ -1,0 +1,195 @@
+name: Android app
+
+# Builds the Android APK, then installs it on an Android emulator and checks that it
+# starts. The Android plan's milestone checks run in verify.yml.
+# release.yml calls this too, to attach the APK to a release.
+
+on:
+  push:
+    branches: [main]
+    paths: ['desktop/**', '.github/workflows/android.yml']
+  pull_request:
+    paths: ['desktop/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: 'Version stamped into the app, for example 1.3.0'
+        type: string
+        required: false
+        default: ''
+      release:
+        description: 'Attach the APK to the GitHub release v<version>'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+
+env:
+  NDK_VERSION: 30.0.16248370
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      signed: ${{ steps.key.outputs.signed }}
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      # The runner has the Android SDK and NDK; add the platform the app builds against.
+      - name: Android SDK
+        run: |
+          sdk=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin | sort -V | tail -n 1)/sdkmanager
+          yes | "$sdk" --licenses > /dev/null || true
+          # The package name has varied ("android-37", "android-37.0"); take what the SDK lists.
+          platform=$("$sdk" --list 2>/dev/null | grep -oE 'platforms;android-37(\.[0-9]+)?' | sort -u | head -n 1)
+          echo "Installing ${platform:-nothing (no android-37 listed)}"
+          "$sdk" --list 2>/dev/null | grep -oE 'platforms;android-[0-9.]+' | sort -uV | tail -n 5
+          # The NDK is pinned (also in app/build.gradle.kts as ndkVersion).
+          "$sdk" --install ${platform:+"$platform"} "platform-tools" "ndk;$NDK_VERSION" > /dev/null
+          ls "$ANDROID_HOME/platforms"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+          key: android
+
+      - name: Stamp the version into the app
+        if: inputs.version != ''
+        env:
+          V: ${{ inputs.version }}
+        run: |
+          node -e '
+            const fs = require("fs"), v = process.env.V;
+            for (const f of ["src-tauri/tauri.conf.json", "package.json"]) {
+              const j = JSON.parse(fs.readFileSync(f, "utf8")); j.version = v;
+              fs.writeFileSync(f, JSON.stringify(j, null, 2) + "\n");
+            }'
+          sed -i -E '0,/^version = ".*"/s//version = "'"$V"'"/' src-tauri/Cargo.toml
+
+      # Every update has to be signed with the same key, so releases use the one kept in
+      # the repository's secrets. Without it (pull requests from forks, or before the key
+      # is added) the APK is signed with a throwaway key: fine for testing, not for release.
+      - name: Signing key
+        id: key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          ks="$RUNNER_TEMP/shadow.jks"
+          if [ -n "$KEYSTORE" ]; then
+            echo "$KEYSTORE" | base64 -d > "$ks"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            STORE_PASSWORD="test-only-$RANDOM$RANDOM"; KEY_PASSWORD="$STORE_PASSWORD"; KEY_ALIAS=test
+            keytool -genkeypair -keystore "$ks" -storepass "$STORE_PASSWORD" -keypass "$KEY_PASSWORD" \
+              -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 30 -dname "CN=shadow notes test build"
+            echo "::notice::No signing key in secrets: this APK is signed with a throwaway key, for testing only."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+          {
+            echo "ANDROID_KEYSTORE_FILE=$ks"
+            echo "ANDROID_KEYSTORE_PASSWORD=$STORE_PASSWORD"
+            echo "ANDROID_KEY_ALIAS=$KEY_ALIAS"
+            echo "ANDROID_KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+
+      - run: npm ci
+      - run: npm test
+
+      - name: Build the APK
+        run: |
+          npx tauri android build --apk --target aarch64 armv7 x86_64 --ci
+
+      - name: Collect the APK
+        run: |
+          apk=$(find src-tauri/gen/android/app/build/outputs/apk/universal/release -name '*.apk' | head -n 1)
+          test -n "$apk"
+          mkdir -p ../out && cp "$apk" ../out/shadow-notes.apk
+          ls -l ../out
+
+      # Pull requests: the APK also as text in the log, so it can be fetched where
+      # artifact downloads aren't reachable (and checked against the hash).
+      - name: APK as text
+        if: github.event_name == 'pull_request'
+        run: |
+          sha256sum ../out/shadow-notes.apk
+          echo "----- APK BASE64 BEGIN -----"
+          base64 -w 4000 ../out/shadow-notes.apk
+          echo "----- APK BASE64 END -----"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shadow-notes-android
+          path: out/shadow-notes.apk
+          if-no-files-found: error
+
+  emulator:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: shadow-notes-android
+          path: out
+      - name: Let the emulator use hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Tools for checking screenshots
+        run: sudo apt-get install -y --no-install-recommends imagemagick > /dev/null
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: bash desktop/scripts/android-smoke.sh out/shadow-notes.apk shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-emulator-screens
+          path: shots/
+          if-no-files-found: ignore
+
+  publish:
+    needs: [build, emulator]
+    if: inputs.release && needs.build.outputs.signed == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: shadow-notes-android
+          path: out
+      - name: Attach the APK to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ inputs.version }}
+        working-directory: out
+        run: |
+          cp shadow-notes.apk "shadow-notes-$V.apk"
+          sha256sum *.apk > SHA256SUMS-android.txt && cat SHA256SUMS-android.txt
+          # Fixed name, so shadownotes.co can always link to .../releases/latest/download/shadow-notes.apk
+          gh release upload "v$V" --repo "$GITHUB_REPOSITORY" --clobber shadow-notes.apk "shadow-notes-$V.apk" SHA256SUMS-android.txt

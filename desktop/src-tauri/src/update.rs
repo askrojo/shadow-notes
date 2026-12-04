@@ -10,8 +10,9 @@ use std::time::Duration;
 const LATEST: &str = "https://api.github.com/repos/askrojo/shadow-notes/releases/latest";
 /// Installers are only ever downloaded from this repository's releases.
 const DOWNLOADS: &str = "https://github.com/askrojo/shadow-notes/releases/download/";
-/// The release asset with a fixed name (the website links to it too).
-const ASSET: &str = "shadow-notes-setup.exe";
+/// The release asset with a fixed name (the website links to it too): the Windows
+/// installer, or the Android app.
+const ASSET: &str = if cfg!(target_os = "android") { "shadow-notes.apk" } else { "shadow-notes-setup.exe" };
 /// Far more than the installer needs; a guard against a runaway download.
 const MAX_BYTES: u64 = 300 * 1024 * 1024;
 

@@ -18,6 +18,7 @@ import { Node, mergeAttributes, type Editor } from '@tiptap/core';
 import type MarkdownIt from 'markdown-it';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { vault, parentOf, isExternal, linkTo, openLink, type Found } from './vault';
+import { linkCardsOn } from './platform';
 
 type Token = ReturnType<MarkdownIt['parse']>[number];
 type StateCore = Parameters<Parameters<MarkdownIt['core']['ruler']['push']>[1]>[0];
@@ -601,7 +602,9 @@ export const LinkCard = Node.create({
         body.append(title, desc, site);
         dom.replaceChildren(pic, body, bar());
         if (yt) pic.append(el('span', 'card-play'));
-        void vault.linkPreview(href).then(
+        // Off on the phone unless switched on: fetching the page costs data.
+        const preview = linkCardsOn() ? vault.linkPreview(href) : Promise.reject(new Error('off'));
+        void preview.then(
           (p) => {
             if (p.title) title.textContent = p.title;
             if (p.site) site.textContent = p.site;

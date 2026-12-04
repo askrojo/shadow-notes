@@ -21,10 +21,10 @@ pub const MAX_NOTE_BYTES: u64 = 5 * 1024 * 1024;
 
 /// Folders that are never notes and can hold many thousands of entries, for
 /// example when an agent runs `npm install` inside the notes folder.
-const SKIPPED_FOLDERS: [&str; 1] = ["node_modules"];
+pub(crate) const SKIPPED_FOLDERS: [&str; 1] = ["node_modules"];
 
-const AGENTS_MD: &str = include_str!("../templates/AGENTS.md");
-const CLAUDE_MD: &str = include_str!("../templates/CLAUDE.md");
+pub(crate) const AGENTS_MD: &str = include_str!("../templates/AGENTS.md");
+pub(crate) const CLAUDE_MD: &str = include_str!("../templates/CLAUDE.md");
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -95,6 +95,13 @@ impl Vault {
 
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// Runs `f` while holding the lock the app's own saves take, so sync's check of
+    /// a file and its write happen as one step next to the editor's.
+    pub fn locked<T>(&self, f: impl FnOnce() -> T) -> T {
+        let _guard = self.write_lock.lock().unwrap_or_else(|e| e.into_inner());
+        f()
     }
 
     /// Turns a vault-relative path into an absolute one, refusing anything that
@@ -656,7 +663,8 @@ fn not_utf8() -> String {
 /// Writes a file atomically (temp file, then rename) so a crash or an agent reading
 /// at the same moment never sees half a file. The temp file gets a fresh name and is
 /// created only if nothing is there, so a planted link cannot redirect the write.
-pub(crate) fn write_atomic(path: &Path, content: &str) -> Result<()> {
+pub(crate) fn write_atomic(path: &Path, content: impl AsRef<[u8]>) -> Result<()> {
+    let content = content.as_ref();
     let dir = path.parent().ok_or("note has no folder")?;
     fs::create_dir_all(dir).map_err(err)?;
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
@@ -669,7 +677,7 @@ pub(crate) fn write_atomic(path: &Path, content: &str) -> Result<()> {
             Err(e) => return Err(err(e)),
         };
         let write = || -> io::Result<()> {
-            f.write_all(content.as_bytes())?;
+            f.write_all(content)?;
             f.sync_all()?;
             drop(f);
             fs::rename(&tmp, path)

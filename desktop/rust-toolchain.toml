@@ -1,0 +1,5 @@
+# The Rust version every build uses (CI, release and local). Android targets are
+# added by the workflows that need them.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"

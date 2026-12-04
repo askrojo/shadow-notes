@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">shadow notes</string>
+    <string name="main_activity_title">shadow notes</string>
+    <string name="share_label">Save to shadow notes</string>
+    <string name="access_title">One folder for your notes</string>
+    <string name="access_text">shadow notes keeps every note as a plain file in Documents/Shadow on this phone, so you own them and other apps can open them too. Nothing is uploaded anywhere.</string>
+    <string name="access_how">Android calls this \"All files access\". Tap the button, switch it on for shadow notes, then come back.</string>
+    <string name="access_how_old">Tap the button and allow access to files, then you\'re in.</string>
+    <string name="access_button">Allow access</string>
+</resources>

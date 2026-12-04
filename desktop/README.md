@@ -1,11 +1,11 @@
-# shadow notes (desktop)
+# shadow notes (Windows and Android)
 
-A small, fast notepad for Windows. Every note is a plain `.md` file in one
+A small, fast notepad for Windows and Android. Every note is a plain `.md` file in one
 folder, so your coding agent (Claude Code, Codex, Gemini CLI, Antigravity,
 Ollama tools) can read and organise your notes directly. No account, no cloud,
 no built-in AI.
 
-So far: the app shell, folder storage, rich editor (week 1); tabs, search, drag to move, trash, themes and highlights (week 2); and live updates when an agent edits a note, plus `[[links]]` between notes (week 4). The browser extension saves highlights, pictures, GIFs and videos from web pages into Inbox.
+One Tauri project builds both apps. The browser extension saves highlights, pictures, GIFs and videos from web pages into Inbox, and on Android the Share menu does the same from any app. Computers and phones keep their notes in step over your own Wi-Fi (see [Syncing between devices](#syncing-between-devices)).
 
 ## Working alongside an agent
 
@@ -51,6 +51,24 @@ text, or right-click a picture, GIF, video or link, and choose **Save to Shadow*
 - Notes over 5 MB are not opened or searched.
 - Links and junctions inside the folder that point outside it are not followed, and `node_modules` folders are skipped.
 - Pictures, screenshots, videos and files added to notes are copied into `Attachments\<year>-<month>\` and linked from the note with a normal relative Markdown link, so they also show in Obsidian, VS Code and on GitHub. The sidebar hides `Attachments` (it holds no notes). Moving a note in the app fixes its links; trashing a note takes the files only it used along to the Trash, and restoring brings them back.
+
+## Syncing between devices
+
+- **Pair once.** On one device open **Sync devices** in the sidebar and choose **Show a code**; on the other, scan the QR code (phone) or type the 8-character code. Codes last 10 minutes and allow 5 tries.
+- **Then it's automatic.** Paired devices find each other on the same network (home Wi-Fi, or a laptop joined to the phone's hotspot) and sync about a second after a change, and every minute anyway. Any number of devices can be paired.
+- **Private.** Devices talk directly, encrypted with the Noise protocol (`XX` handshake, keys made on each device and checked against the paired key). Nothing goes through the internet or any server. Discovery uses mDNS (`_shadownotes._tcp`), sync uses TCP port 47821 (another port if it's taken).
+- **Edits on both sides merge.** Each device remembers the last-synced copy of every note, so changes to different lines are merged. When the same lines changed on both, the other device's version is saved next to it as `Plan (conflict, Pixel 8).md` and a bar above the note lets you keep one or the other.
+- **Deletes are safe.** A note deleted on one device goes to the Trash on the others. If one device deleted a note the other edited, the edit wins.
+- **When the app is closed.** On Windows, once a device is paired, closing the window keeps shadow notes running by the clock (Open, Sync now, Quit) so sync goes on. On Android, a background job syncs about every 15 minutes on Wi-Fi, even with the app closed. Turning off background sync in Sync devices stops both.
+- Sync state (device keys, paired devices, last-synced copies) lives in the app's own data folder, not in the notes folder.
+
+## On Android
+
+- Notes live in a folder the person picks with Android's folder picker (Documents/Shadow is suggested), as the same plain files. The app doesn't ask for "All files access". Android 11 or newer. (The picker arrives in plan milestone M2/M3; until then the phone build can't reach the folder.)
+- **Share to shadow notes** from any app: text and links go into a note in `Inbox`; more highlights from the same page join the same note. Pictures, videos and audio are copied into `Attachments`.
+- The sidebar becomes a drawer; Back closes it (or a dialog) first.
+- Link preview cards are off by default on the phone (Settings turns them on).
+- **Check for updates** downloads the latest `shadow-notes.apk` from the releases page.
 
 ## Using it
 
@@ -99,9 +117,37 @@ npm run tauri build    # Windows installer in src-tauri/target/release/bundle/
 ```
 
 Every push to a pull request also builds a Windows installer in GitHub Actions
-(the **shadow-windows-installer** artifact on the run).
+(the **shadow-windows-installer** artifact on the run), and an Android APK that is
+installed on an emulator and checked (the **android.yml** workflow; the APK and
+screenshots are artifacts on the run).
+
+### Android
+
+Needs Java 17 or newer, the Android SDK, NDK 30.0.16248370 (pinned in
+`app/build.gradle.kts`), and the Rust Android targets. Rust is pinned to 1.100.1 by
+`rust-toolchain.toml`; the Tauri CLI and plugins are pinned to exact versions.
+
+```sh
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+export NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370
+npx tauri android dev                 # on a connected phone or emulator
+npx tauri android build --apk         # APK in src-tauri/gen/android/app/build/outputs/apk/
+```
+
+The Android project in `src-tauri/gen/android` is kept in the repo because it has
+our own Kotlin. Release APKs are signed with the key in the repository secrets
+`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and
+`ANDROID_KEY_PASSWORD`. Every update must be signed with the same key, so keep a
+copy of it somewhere safe.
+
+`scripts/verify.sh <milestone>` runs the checks of the Android build plan (host tests,
+the APK build, signing, 16 KB alignment, permissions, and on a device minSdk/targetSdk
+and a first-start screenshot). Results go to `out/<milestone>/` at the repository root.
+The **verify.yml** workflow runs it on an API 36 emulator.
 
 ## Layout
+
+- `src-tauri/shadow-core/`: the notes folder for the phone build (and later Windows) through a `Storage` trait: `storage/fs.rs` on a normal file system (the only place that may use `std::fs`), safe saves that survive a crash at any step (`write.rs`), file names valid on Android and Windows (`names.rs`), and the Trash with its 30-day purge (`trash.rs`). `storage/contract.rs` is the test suite every storage must pass: `cargo test -p shadow-core storage::`.
 
 - `src-tauri/src/vault.rs`: the folder store. All paths from the UI are checked to stay inside the Shadow folder and out of hidden folders, including through links on disk.
 - `src-tauri/src/watch.rs`: watches the folder and tells the page what changed.
@@ -109,6 +155,11 @@ Every push to a pull request also builds a Windows installer in GitHub Actions
 - `src-tauri/src/preview.rs`: link cards. The app (not the window) fetches the page once, never from addresses on this computer or the local network, and caches it outside the notes folder.
 - `src-tauri/src/update.rs`: Settings > Check for updates. Reads the latest release of this repository, downloads only its `shadow-notes-setup.exe`, and runs it with `/P /UPDATE /R` (a progress window that closes the app, upgrades it in place and opens it again).
 - `src-tauri/src/lib.rs`: the commands the page can call, and a guard that keeps the window on the app (other pages open in the browser).
+- `src-tauri/src/sync/`: Wi-Fi sync. `mod.rs` runs it (pairing, discovery, scheduling, the protocol), `wire.rs` is the encrypted channel, `plan.rs` decides what to send, take, merge or copy, `merge.rs` is the three-way merge, `store.rs` keeps keys, paired devices and last-synced copies, `files.rs` reads and writes notes safely, `tests.rs` syncs real devices over loopback.
+- `src-tauri/src/share.rs`: saving what Android's Share menu hands over.
+- `src-tauri/gen/android/app/src/main/java/app/shadow/notepad/`: the Android side. `AccessActivity` (folder access, and where shares arrive), `MainActivity` (the app window, Back, the share bridge), `SyncWorker` (background sync), `Storage` (where the folder is).
+- `src/sync.ts`, `src/SyncPanel.tsx`, `src/ConflictBar.tsx`: the Sync devices panel and the bar shown on a conflict copy.
+- `src/android.ts`, `src/platform.ts`, `src/MobileBar.tsx`: phone-only parts.
 - `src-tauri/templates/`: the `AGENTS.md` and `CLAUDE.md` written on first run.
 - `src/highlight.ts`: the three-colour highlighter and how it is written to Markdown.
 - `src/extensions.ts`: the TipTap editor setup. Anything added here must survive a Markdown round trip (see `src/markdown.test.ts`).
