@@ -26,6 +26,7 @@ html.android body { background: var(--bg); }
 
 /* One pane; on a medium window one centred column. */
 .ph-col { height: 100%; position: relative; }
+.ph-solo { height: 100%; position: relative; }
 .ph-medium .ph-col { max-width: 640px; margin: 0 auto; border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
 
 /* Two panes: the list, then the note. */
@@ -175,3 +176,27 @@ html.android body { background: var(--bg); }
 .ph-snack > * + * { margin-left: 8px; }
 .ph-trow > * + * { margin-left: 10px; }
 .ph-swipe-bg svg { margin-right: 8px; }
+
+/* The formatting bar above the keyboard (plan M5, mockup 5). */
+.ph-editor .editor { position: relative; }
+.ph-editor .editor .phone-bar { position: static; gap: 4px; padding: 6px 10px; justify-content: flex-start; }
+.ph-editor .phone-bar .tool { flex: none; width: 46px; min-width: 46px; height: 44px; border-radius: 12px; color: var(--text); }
+.ph-editor .phone-bar .tool svg { width: 21px; height: 21px; }
+.ph-editor .phone-bar .tool.on { background: var(--soft); color: var(--accent); }
+.ph-editor .phone-bar .tool-sep { flex: none; height: 24px; }
+.ph-editor .phone-bar .link-box { top: auto; bottom: 64px; position: absolute; left: 8px; right: 8px; width: auto; max-width: 480px; z-index: 5; padding: 10px; }
+.ph-editor .phone-bar .link-box input { height: 40px; font-size: 16px; }
+.ph-editor .phone-bar .link-box button { height: 40px; padding: 0 14px; border-radius: 10px; font-weight: 600; }
+/* Two panes: the note's column is wide, the bar's buttons stay together at its start. */
+.ph-two .ph-editor .editor .phone-bar { padding-left: 32px; }
+
+/* A phone on its side with the keyboard up has about 150dp left (plan W5): the
+   folder and date line goes, the bar above the keyboard stays, and the title is
+   smaller, so a few lines of the note still show. */
+html.ime .ph-short .ph-ebar { height: 40px; }
+html.ime .ph-short .ph-where { visibility: hidden; }
+html.ime .ph-short .editor-scroll { padding-top: 4px; }
+html.ime .ph-short .title { font-size: 19px; margin-bottom: 6px; }
+html.ime .ph-short .editor .phone-bar { padding-top: 2px; padding-bottom: 2px; }
+html.ime .ph-short .phone-bar .tool { height: 38px; }
+html.ime .ph-short .ph-fab { display: none; }

@@ -7,6 +7,7 @@
 //! answers), so the page doesn't care which one it talks to. Tested on the
 //! computer with `FsStorage`.
 
+use crate::attachments;
 use crate::folder::{Folder, Home};
 use crate::vault::{decode, Entry, Hit, Kind, Result, Saved, Trashed, INBOX, MAX_NOTE_BYTES};
 use shadow_core::home::{self, Index, Row};
@@ -425,6 +426,79 @@ impl Folder for StoreFolder {
         self.fill_later(stale);
         Ok(Home { notes: listing.notes, folders: listing.folders })
     }
+
+    fn save_attachment(&self, name: &str, bytes: &[u8]) -> Result<String> {
+        if bytes.len() > attachments::MAX_ATTACHMENT_BYTES {
+            return Err(format!("\"{name}\" is over {} MB, so it was not added", attachments::MAX_ATTACHMENT_BYTES / 1024 / 1024));
+        }
+        let name = crate::vault::clean_name(name).unwrap_or_else(|| "Attachment".into());
+        let folder = attachments::folder_now();
+        ensure_dirs(self.s(), &folder).map_err(err)?;
+        let (base, ext) = match name.rfind('.') {
+            Some(i) if i > 0 => (&name[..i], &name[i..]),
+            _ => (name.as_str(), ""),
+        };
+        // Never over another file: a free name, and the provider's answer is the name it got.
+        let taken = self.names_in(&folder)?;
+        let free = names::unique_name(taken.iter().map(String::as_str), base, ext);
+        let got = self.s().create_file(&folder, &free, bytes).map_err(err)?;
+        Ok(join(&folder, &got))
+    }
+
+    fn find_attachment(&self, note: &str, target: &str) -> Result<Option<attachments::Found>> {
+        let found = |rel: String, size: u64, moved: bool| attachments::Found { path: String::new(), pdf: attachments::named_pdf(&rel), rel, size, moved };
+        if let Some(rel) = attachments::join_link(attachments::parent_of(note), target) {
+            if visible(&rel).is_ok() {
+                if let Some(e) = self.s().stat(&rel).map_err(err)? {
+                    if !e.is_dir {
+                        return Ok(Some(found(rel, e.size, false)));
+                    }
+                }
+            }
+        } else {
+            return Ok(None);
+        }
+        // A broken link (the note was moved, say): a file of that name under Attachments, two levels deep.
+        let decoded = attachments::decode_target(target);
+        let name = decoded.rsplit('/').next().unwrap_or("");
+        if name.is_empty() || name.starts_with('.') {
+            return Ok(None);
+        }
+        let Some(top) = self.s().stat(attachments::ATTACHMENTS).map_err(err)? else { return Ok(None) };
+        if !top.is_dir {
+            return Ok(None);
+        }
+        let mut dirs = vec![attachments::ATTACHMENTS.to_string()];
+        for depth in 0..3 {
+            let mut next = Vec::new();
+            for dir in &dirs {
+                for e in self.s().list(dir).map_err(err)? {
+                    if e.name.starts_with('.') {
+                        continue;
+                    }
+                    let path = join(dir, &e.name);
+                    if e.is_dir {
+                        next.push(path);
+                    } else if names::same_name(&e.name, name) {
+                        return Ok(Some(found(path, e.size, true)));
+                    }
+                }
+            }
+            if depth == 2 {
+                break;
+            }
+            dirs = next;
+        }
+        Ok(None)
+    }
+
+    fn read_file(&self, rel: &str) -> Result<Vec<u8>> {
+        visible(rel)?;
+        if rel.is_empty() {
+            return Err("not a file".into());
+        }
+        self.s().read(rel).map_err(err)
+    }
 }
 
 #[cfg(test)]
@@ -459,6 +533,34 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         panic!("previews never finished");
+    }
+
+    #[test]
+    fn pictures_go_to_attachments_by_month_and_are_found_and_read() {
+        let (_d, f, _) = folder();
+        f.create_folder("", "Inbox").unwrap();
+        let note = f.create_note("Inbox", "Trip").unwrap();
+        let png = b"\x89PNG\r\n\x1a\nfake";
+        let rel = f.save_attachment("photo.png", png).unwrap();
+        let month = attachments::folder_now();
+        assert_eq!(rel, format!("{month}/photo.png"));
+        // A second one with the same name gets a free name, never over the first.
+        let rel2 = f.save_attachment("photo.png", b"other").unwrap();
+        assert_eq!(rel2, format!("{month}/photo (2).png"));
+        assert_eq!(f.read_file(&rel).unwrap(), png);
+        // As the note links it, from Inbox/.
+        let link = attachments::link_to("Inbox", &rel);
+        assert_eq!(link, format!("../{month}/photo.png"));
+        let found = f.find_attachment(&note, &link).unwrap().unwrap();
+        assert_eq!((found.rel.as_str(), found.moved, found.size), (rel.as_str(), false, png.len() as u64));
+        // A broken link is found by the file's name.
+        let moved = f.find_attachment(&note, "old/place/photo.png").unwrap().unwrap();
+        assert!(moved.moved);
+        assert!(f.find_attachment(&note, "https://example.com/x.png").unwrap().is_none());
+        assert!(f.find_attachment(&note, "missing.png").unwrap().is_none());
+        // Never from hidden folders.
+        assert!(f.read_file(".trash/x.png").is_err());
+        assert!(f.read_file("../x.png").is_err());
     }
 
     #[test]

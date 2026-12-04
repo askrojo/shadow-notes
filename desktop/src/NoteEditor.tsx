@@ -8,6 +8,7 @@ import { WikilinkMenu } from './WikilinkMenu';
 import { vault, titleOf, parentOf, revealWindow, openLink } from './vault';
 import { merge3 } from './merge';
 import { wikilinkAt } from './wikilinks';
+import { mark } from './android';
 import { saveFiles, filesOf, cardFor, screenshotName, type CardContent } from './media';
 import type { EditorView } from '@tiptap/pm/view';
 
@@ -25,6 +26,8 @@ export type EditorHandle = {
   reload(quiet?: boolean): Promise<void>;
   /** Puts the cursor in the title with it selected, ready to type a name. */
   focusTitle(): void;
+  /** Where the cursor is and how much text there is (for the phone's device tests). */
+  state(): { cursor: number; chars: number; scroll: number; text: string };
 };
 
 type Props = {
@@ -42,6 +45,17 @@ type Props = {
   focus: 'title' | 'body';
   /** How many words the note has, reported as it changes. */
   onWords?: (words: number) => void;
+  /**
+   * The phone and tablet app (plan M5): the formatting bar sits above the keyboard,
+   * saves follow typing after 400 ms, and the note is renamed from its title after
+   * 3 seconds without title edits or when the note closes (plan C4), never per keystroke.
+   */
+  phone?: boolean;
+  /**
+   * With `phone`: the note renames itself (in line with its saves, so no save can
+   * land on the old name) and reports the new path here; `onRename` is not used.
+   */
+  onRenamed?: (to: string, from: string) => void;
 };
 
 
@@ -76,6 +90,10 @@ export function NoteEditor(props: Props) {
 }
 
 const SAVE_DELAY_MS = 300;
+/** The phone's autosave delay (plan M5). */
+const PHONE_SAVE_DELAY_MS = 400;
+/** A title left alone this long renames the note (plan C4). */
+const TITLE_IDLE_MS = 3000;
 
 /** Text on screen and text on disk both changed, in the same place. */
 type Clash = { theirs: string };
@@ -91,6 +109,8 @@ function LoadedEditor({
   notes,
   focus,
   onWords,
+  phone,
+  onRenamed,
 }: Props & { initial: string }) {
   // The file's text as the app last read or wrote it. Saves only go ahead while
   // the file still holds exactly this, so an agent's edit is never overwritten.
@@ -105,6 +125,7 @@ function LoadedEditor({
 
   const timer = useRef<number | undefined>(undefined);
   const titleRef = useRef<HTMLInputElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const [title, setTitle] = useState(titleOf(path));
   const [linkOpen, setLinkOpen] = useState(false);
   const [clash, setClash] = useState<Clash | null>(null);
@@ -196,7 +217,7 @@ function LoadedEditor({
     onUpdate: () => {
       onSaveState('saving');
       window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(() => void flush(), SAVE_DELAY_MS);
+      timer.current = window.setTimeout(() => void flush(), phone ? PHONE_SAVE_DELAY_MS : SAVE_DELAY_MS);
     },
   });
 
@@ -225,7 +246,13 @@ function LoadedEditor({
     if (!editor || editor.isDestroyed) return;
     const big = files.reduce((n, f) => n + f.size, 0) > 8 * 1024 * 1024;
     if (big) onNotice(files.length === 1 ? `Adding "${files[0].name}"…` : `Adding ${files.length} files…`);
-    void saveFiles(files, parentOf(pathRef.current), onNotice).then((content) => {
+    mark(`pictures: saving ${files.length} (${files.map((f) => `${f.name} ${f.size} B`).join(', ')})`);
+    const notice = (m: string) => {
+      mark(`pictures: ${m}`);
+      onNotice(m);
+    };
+    void saveFiles(files, parentOf(pathRef.current), notice).then((content) => {
+      mark(`pictures: saved ${content.length}`);
       insertCards(content, at);
       if (big && content.length) onNotice(files.length === 1 ? `Added "${files[0].name}".` : `Added ${content.length} files.`);
     });
@@ -390,14 +417,29 @@ function LoadedEditor({
     dirty: () => false,
     reload: async () => {},
     focusTitle: () => {},
+    state: () => ({ cursor: -1, chars: -1, scroll: -1, text: '' }),
   });
   handle.current.flush = () => flush();
-  handle.current.close = () => flush(true);
+  handle.current.close = async () => {
+    // A title still being typed is the note's name from now on (plan C4).
+    if (phone) await commitTitle();
+    await flush(true);
+  };
   handle.current.reload = reload;
   reloadQuietly.current = () => reload(true);
   handle.current.focusTitle = () => {
     titleRef.current?.focus();
     titleRef.current?.select();
+  };
+  handle.current.state = () => {
+    const ed = editor && !editor.isDestroyed ? editor : null;
+    const scroller = scrollRef.current;
+    return {
+      cursor: ed?.state.selection.from ?? -1,
+      chars: ed?.state.doc.content.size ?? -1,
+      scroll: scroller ? Math.round(scroller.scrollTop) : -1,
+      text: ed ? ed.state.doc.textBetween(0, ed.state.doc.content.size, '\n', ' ').slice(0, 200) : '',
+    };
   };
   handle.current.dirty = () => !!clashRef.current || (!!editor && !editor.isDestroyed && getMarkdown(editor) !== cleanText());
 
@@ -408,6 +450,7 @@ function LoadedEditor({
       dirty: () => handle.current.dirty(),
       reload: (quiet) => handle.current.reload(quiet),
       focusTitle: () => handle.current.focusTitle(),
+      state: () => handle.current.state(),
     };
     if (editor) clean.current = getMarkdown(editor);
     register(h);
@@ -426,22 +469,54 @@ function LoadedEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor]);
 
-  const commitTitle = () => {
-    const t = title.trim();
-    if (t && t !== titleOf(path)) onRename(t);
-    else setTitle(titleOf(path));
+  // The title as typed, for the timer and for closing (they run outside a render).
+  const titleNow = useRef(title);
+  titleNow.current = title;
+  const titleTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(titleTimer.current), []);
+
+  /** Renames the note to its title if that changed. Resolves once the rename is done. */
+  const commitTitle = (): Promise<void> => {
+    window.clearTimeout(titleTimer.current);
+    const t = titleNow.current.trim();
+    if (!t || t === titleOf(pathRef.current)) {
+      if (document.activeElement !== titleRef.current) setTitle(titleOf(pathRef.current));
+      return Promise.resolve();
+    }
+    if (!onRenamed) {
+      onRename(t);
+      return Promise.resolve();
+    }
+    // In line with the saves: the text on screen is written first, under the old
+    // name, then the file is renamed, and later saves go to the new name.
+    void flush();
+    return enqueue(async () => {
+      if (t === titleOf(pathRef.current)) return;
+      try {
+        const from = pathRef.current;
+        const to = await vault.rename(from, t);
+        pathRef.current = to;
+        onRenamed(to, from);
+      } catch (e) {
+        onNotice(`Couldn't rename the note: ${String(e)}`);
+        if (document.activeElement !== titleRef.current) setTitle(titleOf(pathRef.current));
+      }
+    });
   };
 
   return (
     <div className="editor">
-      {editor && <Toolbar editor={editor} linkOpen={linkOpen} setLinkOpen={setLinkOpen} onAttach={() => fileInput.current?.click()} />}
+      {editor && <Toolbar editor={editor} linkOpen={linkOpen} setLinkOpen={setLinkOpen} onAttach={() => fileInput.current?.click()} compact={phone} />}
       <input
         ref={fileInput}
         type="file"
         multiple
+        // The phone's picture button opens the picker on pictures.
+        accept={phone ? 'image/*' : undefined}
         hidden
         onChange={(e) => {
           const files = Array.from(e.target.files ?? []);
+          mark(`pictures: the picker gave ${files.length}`);
           e.target.value = '';
           if (files.length) attachRef.current(files);
         }}
@@ -469,14 +544,20 @@ function LoadedEditor({
         </div>
       )}
       {/* Only the note scrolls; the toolbar stays put above it. */}
-      <div className="editor-scroll">
+      <div className="editor-scroll" ref={scrollRef}>
         <input
           ref={titleRef}
           className="title"
           value={title}
           aria-label="Note title"
-          onChange={(e) => setTitle(e.target.value)}
-          onBlur={commitTitle}
+          onChange={(e) => {
+            setTitle(e.target.value);
+            if (phone) {
+              window.clearTimeout(titleTimer.current);
+              titleTimer.current = window.setTimeout(() => void commitTitle(), TITLE_IDLE_MS);
+            }
+          }}
+          onBlur={() => void commitTitle()}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === 'ArrowDown') {
               e.preventDefault();

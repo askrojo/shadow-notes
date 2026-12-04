@@ -32,6 +32,14 @@ for (const proto of [Array.prototype, typed]) {
 define(String.prototype, 'at', function (this: string, n: number) {
   return at.call(this as unknown as Indexed<string>, n);
 });
+// Chrome 86+: pictures and link cards in notes are drawn with it, and without it they
+// stayed blank on Android 11 (the picture loaded but was never put on the page).
+for (const proto of [Element.prototype, DocumentFragment.prototype, Document.prototype]) {
+  define(proto, 'replaceChildren', function (this: ParentNode, ...nodes: (Node | string)[]) {
+    while (this.lastChild) this.removeChild(this.lastChild);
+    this.append(...nodes);
+  });
+}
 define(Object, 'hasOwn', (o: object, k: PropertyKey) => Object.prototype.hasOwnProperty.call(o, k));
 
 export {};

@@ -4,6 +4,7 @@
 
 import { invoke, convertFileSrc } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { isAndroid } from './platform';
 
 export type Entry = {
   name: string;
@@ -165,10 +166,16 @@ const tauriVault: Vault = {
   discard: (path) => invoke('discard_entry', { path }),
   checkUpdate: () => invoke('check_update'),
   installUpdate: () => invoke('install_update'),
-  saveAttachment: (name, bytes) => invoke('save_attachment', bytes, { headers: { 'x-file-name': encodeURIComponent(name) } }),
+  // Android's WebView IPC carries JSON only: the bytes go as base64 there.
+  saveAttachment: (name, bytes) =>
+    isAndroid
+      ? invoke('save_attachment', { name, data: base64Of(bytes) })
+      : invoke('save_attachment', bytes, { headers: { 'x-file-name': encodeURIComponent(name) } }),
   pasteImage: (name) => invoke('paste_image', { name }),
   findAttachment: (note, target) => invoke('find_attachment', { note, target }),
-  fileUrl: (found) => convertFileSrc(found.path),
+  // On Android the picked folder has no file path: the file comes through the
+  // app's shadow:// scheme, read through the notes folder (plan C7).
+  fileUrl: (found) => (isAndroid ? shadowUrl(found.rel) : convertFileSrc(found.path)),
   openAttachment: (rel, reveal = false) => invoke('open_attachment', { rel, reveal }),
   linkPreview: (url) => invoke('link_preview', { url }),
   browserExtension: () => invoke('browser_extension'),
@@ -182,6 +189,8 @@ export type FakeAgent = {
   write(path: string, content: string): void;
   remove(path: string): void;
   rename(from: string, to: string): void;
+  /** Every note's path, sorted (for tests: what is in the folder). */
+  list(): string[];
 };
 
 /** In-memory stand-in with the same naming rules as the Rust side (simplified). */
@@ -268,6 +277,7 @@ export function memoryVault(
     },
     agent: {
       read: (p) => files.get(p),
+      list: () => [...files.keys()].sort(),
       write: (p, c) => {
         const isNew = !files.has(p);
         files.set(p, c);
@@ -558,6 +568,12 @@ if (preview && typeof window !== 'undefined') (window as unknown as { shadowAgen
 
 export const isPreview = !inTauri;
 
+/** A file in the notes folder through the app's shadow:// scheme (lib.rs shadow_protocol). */
+export function shadowUrl(rel: string): string {
+  const path = rel.split('/').map(encodeURIComponent).join('/');
+  return `${isAndroid ? 'http://shadow.localhost' : 'shadow://localhost'}/asset/${path}`;
+}
+
 /** A link target as a path: without `<>`, with `%20` and the like decoded. */
 export function decodeTarget(target: string): string {
   let t = target.trim();
@@ -682,4 +698,11 @@ export async function openLink(href: string): Promise<void> {
   } else {
     window.open(url, '_blank', 'noopener,noreferrer');
   }
+}
+
+/** Bytes as base64, in chunks so a big picture doesn't overflow the call stack. */
+function base64Of(bytes: Uint8Array): string {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
 }

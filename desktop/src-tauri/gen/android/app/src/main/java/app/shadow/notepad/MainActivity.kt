@@ -78,6 +78,13 @@ class MainActivity : TauriActivity() {
         }
     }
 
+    override fun onPause() {
+        // The open note saves now (plan M5): Android may close this screen, or the
+        // whole app, any time after this without another word.
+        web?.evaluateJavascript("window.dispatchEvent(new Event('shadow-pause'))", null)
+        super.onPause()
+    }
+
     override fun onStart() {
         super.onStart()
         multicast.hold()

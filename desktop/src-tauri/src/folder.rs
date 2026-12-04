@@ -5,6 +5,7 @@
 //! picker, through shadow-core's `Storage` trait (SafStorage), since that folder has
 //! no file path the app may use.
 
+use crate::attachments::Found;
 use crate::vault::{Entry, Hit, Result, Saved, Trashed};
 use serde::Serialize;
 
@@ -36,6 +37,13 @@ pub trait Folder: Send + Sync {
     fn discard(&self, rel: &str) -> Result<bool>;
     /// Every note with a line of its text, and every folder.
     fn home(&self) -> Result<Home>;
+    /// Copies a file into `Attachments/<year>-<month>/`; its path in the notes folder.
+    fn save_attachment(&self, name: &str, bytes: &[u8]) -> Result<String>;
+    /// The file the note at `note` links to as `target` (as written in it), if there.
+    fn find_attachment(&self, note: &str, target: &str) -> Result<Option<Found>>;
+    /// A file's bytes, for showing pictures in notes (shadow://, plan C7). Not in
+    /// hidden folders (Trash, saves in flight).
+    fn read_file(&self, rel: &str) -> Result<Vec<u8>>;
 }
 
 #[cfg(not(target_os = "android"))]
@@ -101,6 +109,16 @@ mod on_disk {
         }
         fn discard(&self, rel: &str) -> Result<bool> {
             Vault::discard(self, rel)
+        }
+        fn save_attachment(&self, name: &str, bytes: &[u8]) -> Result<String> {
+            crate::attachments::save(self, name, bytes)
+        }
+        fn find_attachment(&self, note: &str, target: &str) -> Result<Option<Found>> {
+            crate::attachments::find(self, note, target)
+        }
+        fn read_file(&self, rel: &str) -> Result<Vec<u8>> {
+            let path = self.resolve(rel)?;
+            std::fs::read(path).map_err(|e| e.to_string())
         }
         fn home(&self) -> Result<Home> {
             let s = FsStorage::new(self.root()).map_err(|e| e.to_string())?;
@@ -208,6 +226,15 @@ impl Folder for Later {
     }
     fn home(&self) -> Result<Home> {
         self.get()?.home()
+    }
+    fn save_attachment(&self, name: &str, bytes: &[u8]) -> Result<String> {
+        self.get()?.save_attachment(name, bytes)
+    }
+    fn find_attachment(&self, note: &str, target: &str) -> Result<Option<Found>> {
+        self.get()?.find_attachment(note, target)
+    }
+    fn read_file(&self, rel: &str) -> Result<Vec<u8>> {
+        self.get()?.read_file(rel)
     }
 }
 

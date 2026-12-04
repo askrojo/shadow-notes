@@ -123,7 +123,16 @@ fn discard_entry(v: F, path: String) -> Result<bool> {
 /// path in the notes folder. The file comes as the raw request body (no JSON), its
 /// name in the `x-file-name` header.
 #[tauri::command(async)]
-fn save_attachment(v: V, request: tauri::ipc::Request<'_>) -> Result<String> {
+fn save_attachment(v: F, request: tauri::ipc::Request<'_>) -> Result<String> {
+    // Android's WebView has no raw request bodies (its IPC is JSON over postMessage), so
+    // there the page sends {name, data} with the bytes as base64.
+    if let tauri::ipc::InvokeBody::Json(body) = request.body() {
+        use base64::Engine as _;
+        let name = body.get("name").and_then(|n| n.as_str()).unwrap_or_default();
+        let data = body.get("data").and_then(|d| d.as_str()).ok_or("expected the file's bytes")?;
+        let bytes = base64::engine::general_purpose::STANDARD.decode(data).map_err(|e| format!("the file's bytes were not base64: {e}"))?;
+        return v.save_attachment(name, &bytes);
+    }
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err("expected the file's bytes".into());
     };
@@ -133,13 +142,48 @@ fn save_attachment(v: V, request: tauri::ipc::Request<'_>) -> Result<String> {
         .and_then(|h| h.to_str().ok())
         .map(|n| url::form_urlencoded::parse(format!("n={n}").as_bytes()).map(|(_, v)| v.into_owned()).next().unwrap_or_default())
         .unwrap_or_default();
-    attachments::save(&v, &name, bytes)
+    v.save_attachment(&name, bytes)
 }
 
 /// The file a note links to (`target` as written in the note), if it exists.
 #[tauri::command(async)]
-fn find_attachment(v: V, note: String, target: String) -> Result<Option<attachments::Found>> {
-    attachments::find(&v, &note, &target)
+fn find_attachment(v: F, note: String, target: String) -> Result<Option<attachments::Found>> {
+    v.find_attachment(&note, &target)
+}
+
+/// Pictures and videos in notes, read through the notes folder (plan C7): on Android
+/// the picked folder has no file path the asset protocol could use. The page asks
+/// for `shadow://localhost/asset/<path in the notes folder>` (on Android
+/// `http://shadow.localhost/asset/...`). Only files in the notes folder, never in its
+/// hidden folders (Trash, saves in flight).
+fn shadow_protocol<R: tauri::Runtime>(ctx: tauri::UriSchemeContext<'_, R>, request: tauri::http::Request<Vec<u8>>, responder: tauri::UriSchemeResponder) {
+    let app = ctx.app_handle().clone();
+    let path = request.uri().path().to_string();
+    // Reading can take a moment through the folder picker's storage: off the WebView's thread.
+    std::thread::spawn(move || {
+        let reply = |status: u16, mime: &str, body: Vec<u8>| {
+            tauri::http::Response::builder()
+                .status(status)
+                .header("Content-Type", mime)
+                .header("Cache-Control", "no-cache")
+                .header("Access-Control-Allow-Origin", "*")
+                .body(body)
+                .unwrap_or_default()
+        };
+        let Some(rel) = path.strip_prefix("/asset/").map(|p| attachments::decode_target(p)) else {
+            return responder.respond(reply(404, "text/plain", b"not found".to_vec()));
+        };
+        let Some(folder) = app.try_state::<Arc<dyn folder::Folder>>() else {
+            return responder.respond(reply(503, "text/plain", b"the notes folder is not open".to_vec()));
+        };
+        match folder.read_file(&rel) {
+            Ok(bytes) => responder.respond(reply(200, attachments::mime_of(&rel), bytes)),
+            Err(e) => {
+                eprintln!("shadow notes: shadow:// could not read {rel}: {e}");
+                responder.respond(reply(404, "text/plain", b"not found".to_vec()))
+            }
+        }
+    });
 }
 
 /// Opens an attached file in its usual app. Only known safe kinds (pictures,
@@ -468,6 +512,7 @@ pub fn run() {
         // click, links in notes included. Links open only through openLink() in
         // vault.ts (Ctrl+click or the link bar), which checks them first.
         .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
+        .register_asynchronous_uri_scheme_protocol("shadow", shadow_protocol)
         .plugin(
             tauri::plugin::Builder::<Wry>::new("navigation-guard")
                 .on_navigation(allow_navigation)

@@ -85,10 +85,34 @@ export function startShell(): void {
   // Insets set before this page loaded were lost with the old page: ask again.
   post({ type: 'insets' });
   barsFollowTheme();
+  // <html class="ime"> while the keyboard is up (the editor's short-window layout, plan W5).
+  window.addEventListener('shadow-insets', keyboardClass);
   const media = window.matchMedia('(prefers-color-scheme: dark)');
   media.addEventListener('change', barsFollowTheme);
   window.addEventListener('shadow-theme', barsFollowTheme);
   new MutationObserver(barsFollowTheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+}
+
+function keyboardClass(): void {
+  const ime = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--inset-ime')) || 0;
+  document.documentElement.classList.toggle('ime', ime > 0);
+}
+
+/**
+ * Calls `handler` when the app is about to leave the screen: Android's onPause
+ * (MainActivity.kt sends "shadow-pause"), the page being hidden, or unloaded. The
+ * open note saves then (plan M5), before Android may close the app's screen.
+ */
+export function onLeave(handler: () => void): () => void {
+  const onHidden = () => document.visibilityState === 'hidden' && handler();
+  window.addEventListener('shadow-pause', handler);
+  window.addEventListener('pagehide', handler);
+  document.addEventListener('visibilitychange', onHidden);
+  return () => {
+    window.removeEventListener('shadow-pause', handler);
+    window.removeEventListener('pagehide', handler);
+    document.removeEventListener('visibilitychange', onHidden);
+  };
 }
 
 /** Dark bar icons on a light page, light ones on a dark page. */
