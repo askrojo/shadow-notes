@@ -342,7 +342,7 @@ m4() {
   for n in 1 2 3 4 5; do
     adb shell am force-stop "$pkg"
     sleep 2
-    adb logcat -c
+    adb logcat -b all -c
     adb shell am start -W -n "$pkg/.AccessActivity" -a android.intent.action.MAIN -c android.intent.category.LAUNCHER > "$out/cold-start-$n.log" 2>&1
     ms=""
     for _ in $(seq 1 60); do
@@ -357,6 +357,18 @@ m4() {
     times+=("${ms:-none}")
   done
   echo "cold starts (ms from app start to the first row): ${times[*]}"
+  # The launcher's front door hands over to Home inside one task: Android 14+
+  # slides a hand-over between tasks whatever the app asks (Rohit's Pixel 7a,
+  # Dec 2026). The last cold start's event log names each activity's task.
+  local created tasks
+  created=$(adb logcat -b events -d | grep "wm_create_activity" | grep "$pkg/" | grep -oE "\[[0-9]+,[0-9]+,[0-9]+,[^,]+" | sed 's/^\[//')
+  echo "$created" | sed 's/^/  created: /' | tee -a "$out/cold-start.log"
+  tasks=$(echo "$created" | grep -E "AccessActivity|MainActivity" | cut -d, -f3 | sort -u | grep -c .)
+  if [ "$tasks" = 1 ] && echo "$created" | grep -q MainActivity; then
+    pass "the launcher's front door and Home share one task (no task switch to slide)"
+  else
+    fail "the launcher's front door and Home share one task" "activities created: $(echo "$created" | tr '\n' ' ')"
+  fi
   local sorted median
   sorted=$(printf '%s\n' "${times[@]}" | grep -E '^[0-9]+$' | sort -n)
   median=$(echo "$sorted" | sed -n 3p)
