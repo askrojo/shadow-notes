@@ -398,7 +398,17 @@ class M9ShortcutTest {
             Log.i(TAG, "  the app list did not open (swipe from ${(from * 100).toInt()}% down); again")
         }
         Thread.sleep(800)
-        fun lowest(): UiObject2? = device.findObjects(me).maxByOrNull { it.visibleCenter.y }
+        // On the tablet the list floats over Home, and Home's bottom row (a predicted icon,
+        // no shortcut menu) can hold the app too, lower on screen but under the list: skip
+        // icons that sit in Home's rows, and prefer one inside the app list itself.
+        fun lowest(): UiObject2? {
+            val all = device.findObjects(me)
+            val where = all.associateWith { ancestors(it) }
+            for ((o, a) in where) Log.i(TAG, "  match at ${o.visibleCenter} in ${a.take(4)}")
+            val notHome = all.filter { o -> where[o]!!.none { it.contains("hotseat") || it.contains("workspace") } }
+            val inList = notHome.filter { o -> where[o]!!.any { it.contains("apps") } }
+            return inList.ifEmpty { notHome }.ifEmpty { all }.maxByOrNull { it.visibleCenter.y }
+        }
         lowest()?.let { return it }
         // Down the list, a page at a time.
         repeat(6) {
@@ -409,6 +419,16 @@ class M9ShortcutTest {
         shot("missing-app-in-launcher")
         fail("shadow notes is not in the launcher's app list (launcher ${launcherPkg()}, UiDevice says ${device.launcherPackageName})")
         throw IllegalStateException()
+    }
+
+    private fun ancestors(o: UiObject2): List<String> {
+        val ids = mutableListOf<String>()
+        var p: UiObject2? = try { o.parent } catch (e: Exception) { null }
+        while (p != null && ids.size < 20) {
+            p.resourceName?.let { ids += it.substringAfter(":id/") }
+            p = try { p.parent } catch (e: Exception) { null }
+        }
+        return ids
     }
 
     companion object {
