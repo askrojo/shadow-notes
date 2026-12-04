@@ -343,9 +343,16 @@ class M9ShortcutTest {
      */
     private fun openMenu(o: UiObject2) {
         var icon = o
-        for (attempt in 1..3) {
-            icon.longClick()
-            if (device.wait(Until.hasObject(By.text("New note")), 3_000)) return
+        for (attempt in 1..4) {
+            if (attempt == 1) {
+                icon.longClick()
+            } else {
+                // A slow emulator can miss UiObject2's short long-press: hold still on the
+                // icon for about a second instead (a swipe that goes nowhere).
+                val c = icon.visibleCenter
+                device.swipe(c.x, c.y, c.x, c.y, 200)
+            }
+            if (device.wait(Until.hasObject(By.text("New note")), 4_000)) return
             // The tablet's floating app list sometimes takes a long press as the start of
             // a drag and closes: open the list again and press once more.
             Log.i(TAG, "  long press $attempt showed no menu; again")
