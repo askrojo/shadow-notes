@@ -1,7 +1,7 @@
 <resources>
-    <string name="app_name">shadow notes</string>
-    <string name="main_activity_title">shadow notes</string>
-    <string name="share_label">Save to shadow notes</string>
+    <string name="app_name">shadow</string>
+    <string name="main_activity_title">shadow</string>
+    <string name="share_label">shadow</string>
     <string name="scan_prompt">Point the camera at the QR code on your other device</string>
     <!-- Launcher shortcuts (plan M9) -->
     <string name="shortcut_new">New note</string>
@@ -25,7 +25,7 @@
     <string name="access_button">Choose folder</string>
     <string name="access_opening">Opening…</string>
     <string name="access_note">Android\'s folder picker opens. It can\'t use the top of your storage or the Download folder itself.</string>
-    <string name="access_cancelled">shadow notes needs a folder to keep your notes in.</string>
+    <string name="access_cancelled">shadow needs a folder to keep your notes in.</string>
     <string name="access_lost">Your notes folder moved or access was removed.</string>
     <string name="access_lost_button">Choose folder again</string>
 
@@ -41,7 +41,7 @@
     <string name="share_close">Close</string>
     <string name="share_not_now">Not now</string>
     <string name="share_no_folder">Choose a notes folder first</string>
-    <string name="share_no_folder_text">shadow notes keeps your notes in a folder you pick. Open the app to choose it, then share again.</string>
+    <string name="share_no_folder_text">shadow keeps your notes in a folder you pick. Open the app to choose it, then share again.</string>
     <string name="share_failed">Couldn\'t save this</string>
     <string name="share_nothing">There was nothing to save.</string>
     <string name="share_too_big">\"%1$s\" is over 200 MB, so it was not added.</string>
