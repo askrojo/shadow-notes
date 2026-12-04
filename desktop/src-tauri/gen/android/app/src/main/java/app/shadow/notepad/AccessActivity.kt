@@ -56,8 +56,10 @@ class AccessActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         // The splash (plan M9): the icon on the app's own paper colour, light or dark.
         // Only here, the launcher's way in: MainActivity keeps its plain paper theme so
-        // its cold start (Home's saved first screen) is as it was.
-        installSplashScreen()
+        // its cold start (Home's saved first screen) is as it was. Android 12+ draws its
+        // own splash from the icon; the compat call there only held the first frame back
+        // (tablet cold start 1.6 s instead of 1.4 s), so it runs on Android 11 alone.
+        if (android.os.Build.VERSION.SDK_INT < 31) installSplashScreen()
         super.onCreate(savedInstanceState)
         if (Storage.granted(this)) {
             open()

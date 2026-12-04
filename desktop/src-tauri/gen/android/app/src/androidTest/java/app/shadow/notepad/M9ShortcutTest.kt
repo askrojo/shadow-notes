@@ -344,20 +344,37 @@ class M9ShortcutTest {
     private fun openMenu(o: UiObject2) {
         var icon = o
         for (attempt in 1..4) {
+            // Let the app list finish opening first: a press while it still moves is taken
+            // as a scroll and shows nothing.
+            Thread.sleep(1_500)
             if (attempt == 1) {
                 icon.longClick()
             } else {
-                // A slow emulator can miss UiObject2's short long-press: hold still on the
-                // icon for about a second instead (a swipe that goes nowhere).
+                // A finger held still for 1.5 s: down, wait, up, with no move in between
+                // (a swipe that goes nowhere still sends moves, which the launcher can take
+                // as the start of a drag).
                 val c = icon.visibleCenter
-                device.swipe(c.x, c.y, c.x, c.y, 200)
+                hold(c.x.toFloat(), c.y.toFloat(), 1_500)
             }
             if (device.wait(Until.hasObject(By.text("New note")), 4_000)) return
-            // The tablet's floating app list sometimes takes a long press as the start of
-            // a drag and closes: open the list again and press once more.
             Log.i(TAG, "  long press $attempt showed no menu; again")
+            val seen = device.findObjects(By.textStartsWith("")).mapNotNull { it.text }.filter { it.isNotBlank() }.take(40)
+            Log.i(TAG, "  on screen: $seen")
             icon = findInAppList()
         }
+    }
+
+    private fun hold(x: Float, y: Float, ms: Long) {
+        val ui = instrumentation.uiAutomation
+        val down = android.os.SystemClock.uptimeMillis()
+        fun ev(action: Int, t: Long) = android.view.MotionEvent.obtain(down, t, action, x, y, 0).apply {
+            source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+        }
+        val d = ev(android.view.MotionEvent.ACTION_DOWN, down)
+        ui.injectInputEvent(d, true); d.recycle()
+        Thread.sleep(ms)
+        val u = ev(android.view.MotionEvent.ACTION_UP, android.os.SystemClock.uptimeMillis())
+        ui.injectInputEvent(u, true); u.recycle()
     }
 
     /**
