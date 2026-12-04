@@ -28,7 +28,6 @@
             android:name=".AccessActivity"
             android:exported="true"
             android:label="@string/app_name"
-            android:theme="@style/Theme.shadow.Starting"
             android:launchMode="singleTask"
             android:taskAffinity=""
             android:excludeFromRecents="true">
