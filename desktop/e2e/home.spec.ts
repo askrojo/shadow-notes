@@ -48,6 +48,24 @@ async function swipeLeft(page: Page, path: string) {
   await page.mouse.up();
 }
 
+async function swipeRight(page: Page, path: string) {
+  const box = (await row(page, path).boundingBox())!;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + 40, y);
+  await page.mouse.down();
+  for (let i = 1; i <= 10; i++) await page.mouse.move(box.x + 40 + (box.width * 0.7 * i) / 10, y);
+  await page.mouse.up();
+}
+
+async function pressAndHold(page: Page, path: string) {
+  await row(page, path).scrollIntoViewIfNeeded();
+  const box = (await row(page, path).boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(700);
+  await page.mouse.up();
+}
+
 test('grouping: notes newest first under Today, Yesterday, This week, then months', async ({ page }) => {
   await openHome(page);
   const order = await listOrder(page);
@@ -222,4 +240,49 @@ test('saved first screen: a cold start shows the last Home at once, then the liv
   await page.route(/\/(src\/main\.tsx|assets\/index-[^/]+\.js)/, (r) => r.abort());
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(shell).toHaveCount(0);
+});
+
+test('delete: a note swiped right goes to Trash too, and Undo brings it back', async ({ page }) => {
+  await openHome(page);
+  await swipeRight(page, 'Personal/Groceries.md');
+  await expect(row(page, 'Personal/Groceries.md')).toHaveCount(0);
+  await expect(page.locator('.ph-snack')).toContainText('Moved “Groceries” to Trash.');
+  await page.locator('.ph-snack').getByRole('button', { name: 'Undo' }).click();
+  await expect(row(page, 'Personal/Groceries.md')).toHaveCount(1);
+});
+
+test('note actions: press and hold a note for Move to Trash and Move to folder', async ({ page }) => {
+  await openHome(page);
+  await pressAndHold(page, 'Personal/Groceries.md');
+  const sheet = page.locator('.ph-sheet');
+  await expect(sheet).toContainText('Groceries');
+  await expect(sheet.getByRole('button', { name: 'Move to Trash' })).toBeVisible();
+  // Holding opened the menu, not the note.
+  await expect(page.locator(".ph-editor")).toHaveCount(0);
+  await page.screenshot({ path: `../out/polish/playwright-${test.info().project.name}-note-menu.png` });
+  await sheet.getByRole('button', { name: 'Move to folder' }).click();
+  await expect(sheet).toContainText('Move “Groceries” to');
+  await expect(sheet.getByRole('button', { name: 'Personal' })).toBeDisabled();
+  await sheet.getByRole('button', { name: 'Work' }).click();
+  await expect(page.locator('.ph-sheet')).toHaveCount(0);
+  await expect(row(page, 'Work/Groceries.md')).toHaveCount(1);
+  await expect(page.locator('.ph-snack')).toContainText('Moved “Groceries” to Work.');
+  await page.locator('.ph-snack').getByRole('button', { name: 'Undo' }).click();
+  await expect(row(page, 'Personal/Groceries.md')).toHaveCount(1);
+
+  await pressAndHold(page, 'Ideas/Book ideas.md');
+  await page.locator('.ph-sheet').getByRole('button', { name: 'Move to Trash' }).click();
+  await expect(row(page, 'Ideas/Book ideas.md')).toHaveCount(0);
+  await expect(page.locator('.ph-snack')).toContainText('Moved “Book ideas” to Trash.');
+});
+
+test('note actions: ⋮ in an open note moves it to Trash and goes back to the list', async ({ page }) => {
+  await openHome(page);
+  await row(page, 'Personal/Groceries.md').click();
+  await expect(page.locator('.ph-editor')).toBeVisible();
+  await page.locator('[data-test=note-menu]').click();
+  await page.locator('.ph-sheet').getByRole('button', { name: 'Move to Trash' }).click();
+  if (!twoPane(page)) await expect(page.locator('.ph-home')).toBeVisible();
+  await expect(row(page, 'Personal/Groceries.md')).toHaveCount(0);
+  await expect(page.locator('.ph-snack')).toContainText('Moved “Groceries” to Trash.');
 });
