@@ -263,7 +263,7 @@ m3() {
   # The test's own lines, as checks.
   check() { if grep -q "PASS $1" "$out/device-test.log"; then pass "  $2"; else fail "  $2" "see device-test.log and test-results/"; fi; }
   check "fresh install" "instrumented: fresh install → Welcome → Folder access → picker (make Documents/Shadow, Use this folder, Allow) → Home"
-  check "cancelled pick" "instrumented: a cancelled pick says \"shadow notes needs a folder to keep your notes in\" and grants nothing"
+  check "cancelled pick" "instrumented: a cancelled pick says \"shadow needs a folder to keep your notes in\" and grants nothing"
   check "starter note" "instrumented: the empty folder gets the starter note (Welcome to shadow notes.md)"
   check "revoked grant" "instrumented: grant released (releasePersistableUriPermission, from the debug-only test) → relaunch → Folder access saying the folder moved or access was removed"
   check "folder with notes" "instrumented: picking Documents/Existing (already holds Groceries.md) adds no starter note"
@@ -342,7 +342,7 @@ m4() {
   for n in 1 2 3 4 5; do
     adb shell am force-stop "$pkg"
     sleep 2
-    adb logcat -c
+    adb logcat -b all -c
     adb shell am start -W -n "$pkg/.AccessActivity" -a android.intent.action.MAIN -c android.intent.category.LAUNCHER > "$out/cold-start-$n.log" 2>&1
     ms=""
     for _ in $(seq 1 60); do
@@ -357,6 +357,18 @@ m4() {
     times+=("${ms:-none}")
   done
   echo "cold starts (ms from app start to the first row): ${times[*]}"
+  # The launcher's front door hands over to Home inside one task: Android 14+
+  # slides a hand-over between tasks whatever the app asks (Rohit's Pixel 7a,
+  # Dec 2026). The last cold start's event log names each activity's task.
+  local created tasks
+  created=$(adb logcat -b events -d | grep "wm_create_activity" | grep "$pkg/" | grep -oE "\[[0-9]+,[0-9]+,[0-9]+,[^,]+" | sed 's/^\[//')
+  echo "$created" | sed 's/^/  created: /' | tee -a "$out/cold-start.log"
+  tasks=$(echo "$created" | grep -E "AccessActivity|MainActivity" | cut -d, -f3 | sort -u | grep -c .)
+  if [ "$tasks" = 1 ] && echo "$created" | grep -q MainActivity; then
+    pass "the launcher's front door and Home share one task (no task switch to slide)"
+  else
+    fail "the launcher's front door and Home share one task" "activities created: $(echo "$created" | tr '\n' ' ')"
+  fi
   local sorted median
   sorted=$(printf '%s\n' "${times[@]}" | grep -E '^[0-9]+$' | sort -n)
   median=$(echo "$sorted" | sed -n 3p)
@@ -469,10 +481,13 @@ m5() {
     fail "always_finish_activities 1, type, Home, am kill, relaunch: the text is in the file" "Home did not show Kill check.md first (see kill.log)"
   else
     sleep 1; css_tap "$at"
-    # The note opens with the cursor in its text and the keyboard up: type there
-    # (no tap, which can land while the keyboard is still sliding up).
+    # The note opens to be read, with no keyboard (Rohit, Dec 2026): tap its text,
+    # then type once the keyboard is up.
+    at=$(ui_wait '"open":"Kill check.md"' body)
+    echo "note open (body at $at)" | tee -a "$out/kill.log"
+    sleep 1; css_tap "$at"
     at=$(ui_wait '"open":"Kill check.md".*"ime":true' body)
-    echo "note open, keyboard up (body at $at)" | tee -a "$out/kill.log"
+    echo "keyboard up (body at $at)" | tee -a "$out/kill.log"
     sleep 1
     # Typed, then Home straight away (one shell, so no pause between them).
     adb shell "input text 'Typed%sbefore%sHome' && input keyevent KEYCODE_HOME" 

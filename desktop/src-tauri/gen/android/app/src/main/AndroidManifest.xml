@@ -28,15 +28,15 @@
         android:enableOnBackInvokedCallback="true"
         android:usesCleartextTraffic="${usesCleartextTraffic}">
 
-        <!-- The front door: checks folder access, then opens the app. -->
+        <!-- The front door: checks folder access, then opens the app. In the app's
+             own task, like MainActivity: a hand-over between two tasks is animated by
+             Android 14+ as a slide whatever the app asks (Rohit's Pixel 7a, Dec 2026),
+             within one task the app's no-animation hand-over holds. -->
         <activity
             android:name=".AccessActivity"
             android:exported="true"
             android:label="@string/app_name"
-            android:theme="@style/Theme.shadow.Starting"
-            android:launchMode="singleTask"
-            android:taskAffinity=""
-            android:excludeFromRecents="true">
+            android:theme="@style/Theme.shadow.Starting">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

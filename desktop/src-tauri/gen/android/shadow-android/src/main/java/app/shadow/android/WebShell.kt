@@ -56,16 +56,7 @@ class WebShell(private val activity: ComponentActivity) {
         Log.i(HOME_TAG, "mark webview at ${SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()} ms")
         applyWebDark()
         ViewCompat.setOnApplyWindowInsetsListener(view) { _, all ->
-            val density = activity.resources.displayMetrics.density
-            val bars = all.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            val ime = all.getInsets(WindowInsetsCompat.Type.ime())
-            fun css(px: Int) = Math.round(px / density)
-            val next = Insets(css(bars.top), css(bars.right), css(bars.bottom), css(bars.left), css(ime.bottom))
-            if (next != insets) {
-                insets = next
-                Last.insets = next
-                push()
-            }
+            take(all)
             all
         }
         ViewCompat.requestApplyInsets(view)
@@ -146,6 +137,32 @@ class WebShell(private val activity: ComponentActivity) {
             else -> return false
         }
         return true
+    }
+
+    private fun take(all: WindowInsetsCompat) {
+        val density = activity.resources.displayMetrics.density
+        val bars = all.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+        // The keyboard counts only while it is really showing.
+        val ime = if (all.isVisible(WindowInsetsCompat.Type.ime())) all.getInsets(WindowInsetsCompat.Type.ime()) else androidx.core.graphics.Insets.NONE
+        fun css(px: Int) = Math.round(px / density)
+        val next = Insets(css(bars.top), css(bars.right), css(bars.bottom), css(bars.left), css(ime.bottom))
+        if (next != insets) {
+            insets = next
+            Last.insets = next
+            push()
+        }
+    }
+
+    /**
+     * Reads the insets again. Coming back from another screen (the photo picker,
+     * say) Android can skip telling the page that the keyboard went away, and the
+     * formatting bar stayed where the keyboard had been (Rohit's recording, Dec
+     * 2026). MainActivity calls this when its window gets focus back.
+     */
+    fun refreshInsets() {
+        val w = web ?: return
+        w.post { ViewCompat.getRootWindowInsets(w)?.let { take(it) } }
+        w.postDelayed({ ViewCompat.getRootWindowInsets(w)?.let { take(it) } }, 350)
     }
 
     /** Sets the CSS variables, and notes what the page then reports back. */

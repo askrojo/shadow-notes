@@ -10,11 +10,14 @@
 //!   `Source: [link](link)` line has the same page (cleaned of tracking parameters
 //!   and highlight anchors). A new share goes under a `---` divider and the Source
 //!   line moves to the bottom. Words already in the note are not added again.
-//! - A new note is named after the shared subject, else the page, else the words.
+//! - A new note is named after the shared subject, else the page's own title (the
+//!   Android side fetches the page once and hands its HTML over, Rohit's call in
+//!   Dec 2026), else the first words, else the site.
+//! - Chrome's "Including link: <page>" line in front of a highlight is dropped.
 //! - Pictures and videos are copied into `Attachments/<year>-<month>/` (Rohit's
 //!   call in M5, like the Windows app) and linked from the note. The copying itself
 //!   streams on the Android side; [`attachment_slot`] gives it the file to fill.
-//! - Nothing is fetched from the web.
+//! - Nothing else is fetched from the web.
 //!
 //! [`undo`] takes a share back: a new note and its files are removed, an added-to
 //! note gets its old text back.
@@ -64,6 +67,33 @@ pub struct Saved {
 /// Splits shared text into the words and the page they came from. The page is a
 /// link at the very end; a link in the middle of the words is part of them.
 pub fn split(text: &str) -> (String, String) {
+    let (text, lead_url) = strip_including_link(text);
+    let (words, url) = split_end(&text);
+    if url.is_empty() && !lead_url.is_empty() {
+        return (words, lead_url);
+    }
+    (words, url)
+}
+
+/// Chrome's share sheet can put `Including link: <page>` in front of the shared
+/// words. Gives the text without it, and that page.
+fn strip_including_link(text: &str) -> (String, String) {
+    let t = text.trim_start();
+    const LEAD: &str = "including link:";
+    if t.len() < LEAD.len() || !t.is_char_boundary(LEAD.len()) || !t[..LEAD.len()].eq_ignore_ascii_case(LEAD) {
+        return (text.to_string(), String::new());
+    }
+    let rest = t[LEAD.len()..].trim_start();
+    let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+    let link = &rest[..end];
+    if link.starts_with("https://") || link.starts_with("http://") {
+        (rest[end..].trim_start().to_string(), link.to_string())
+    } else {
+        (rest.to_string(), String::new())
+    }
+}
+
+fn split_end(text: &str) -> (String, String) {
     let mut url = String::new();
     let mut words: Vec<&str> = Vec::new();
     for token in text.split_inclusive(char::is_whitespace) {
@@ -170,26 +200,174 @@ pub fn host_of(url: &str) -> String {
     host.trim_start_matches("www.").to_string()
 }
 
-/// The name for a new note: the shared subject, else the page, else the words.
-pub fn title_for(subject: &str, url: &str, words: &str) -> String {
+/// A subject that names the page, not one that is only a link or Chrome's
+/// "Including link: ..." line.
+pub fn real_subject(subject: &str) -> String {
     let t = subject.split_whitespace().collect::<Vec<_>>().join(" ");
-    if !t.is_empty() && !t.starts_with("http://") && !t.starts_with("https://") {
+    let lower = t.to_ascii_lowercase();
+    if t.is_empty() || lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("including link") {
+        return String::new();
+    }
+    t
+}
+
+/// The name for a new note: the shared subject, else the page's own title, else
+/// the first words, else the site ("bloomberg.com").
+pub fn title_for(subject: &str, page_title: &str, url: &str, words: &str) -> String {
+    let t = real_subject(subject);
+    if !t.is_empty() {
         return t;
     }
-    if !url.is_empty() {
-        let rest = url.split_once("://").map(|(_, r)| r).unwrap_or(url);
-        let rest = rest.split(['?', '#']).next().unwrap_or("");
-        let page = rest.trim_end_matches('/').trim_start_matches("www.");
-        if !page.is_empty() {
-            return page.to_string();
+    let t = page_title.split_whitespace().collect::<Vec<_>>().join(" ");
+    if !t.is_empty() {
+        return t;
+    }
+    let first = first_words(words, 60);
+    if !first.is_empty() {
+        return first;
+    }
+    let host = host_of(url);
+    if !host.is_empty() {
+        return host;
+    }
+    "Shared".into()
+}
+
+/// Up to `max` characters of the words, cut at a word break.
+fn first_words(words: &str, max: usize) -> String {
+    let all = words.split_whitespace().collect::<Vec<_>>().join(" ");
+    if all.chars().count() <= max {
+        return all;
+    }
+    let cut: String = all.chars().take(max).collect();
+    match cut.rfind(' ') {
+        Some(i) if i > max / 2 => cut[..i].trim_end_matches([',', ';', ':', '-']).to_string(),
+        _ => cut,
+    }
+}
+
+/// Titles that say a site blocked the fetch rather than what the page is.
+const BLOCKED_TITLES: &[&str] = &[
+    "are you a robot", "just a moment", "access denied", "attention required", "403 forbidden", "404 not found",
+    "page not found", "not found", "forbidden", "robot check", "captcha", "please verify", "security check",
+    "subscribe to read", "sign in", "log in", "error",
+];
+
+/// The page's own title from the start of its HTML: `og:title`, then
+/// `twitter:title`, then `<title>`. Empty when the page has none, or the site
+/// answered with a robot check instead of the page.
+pub fn title_from_html(html: &str) -> String {
+    let found = meta_content(html, "og:title")
+        .or_else(|| meta_content(html, "twitter:title"))
+        .or_else(|| title_tag(html))
+        .unwrap_or_default();
+    let t = decode_entities(&found).split_whitespace().collect::<Vec<_>>().join(" ");
+    let lower = t.to_lowercase();
+    let blocked = |b: &&str| {
+        lower.trim_end_matches(|c: char| !c.is_alphanumeric()) == *b
+            || lower.strip_prefix(*b).and_then(|r| r.trim_start().chars().next()).is_some_and(|c| "?.!|:-\u{2013}\u{2014}".contains(c))
+    };
+    if t.is_empty() || BLOCKED_TITLES.iter().any(blocked) {
+        return String::new();
+    }
+    t.chars().take(150).collect()
+}
+
+/// The `content` of `<meta property|name="key" content="...">`, in either order.
+fn meta_content(html: &str, key: &str) -> Option<String> {
+    let lower = html.to_ascii_lowercase();
+    let mut from = 0;
+    while let Some(i) = lower[from..].find("<meta") {
+        let start = from + i;
+        let end = lower[start..].find('>').map(|e| start + e)?;
+        let tag = &html[start..end];
+        let tag_lower = &lower[start..end];
+        if attr(tag, tag_lower, "property").or_else(|| attr(tag, tag_lower, "name")).is_some_and(|v| v.eq_ignore_ascii_case(key)) {
+            if let Some(c) = attr(tag, tag_lower, "content") {
+                if !c.trim().is_empty() {
+                    return Some(c);
+                }
+            }
+        }
+        from = end;
+    }
+    None
+}
+
+fn attr(tag: &str, tag_lower: &str, name: &str) -> Option<String> {
+    let mut from = 0;
+    while let Some(i) = tag_lower[from..].find(name) {
+        let at = from + i;
+        from = at + name.len();
+        let before_ok = at == 0 || tag_lower.as_bytes()[at - 1].is_ascii_whitespace();
+        let rest = tag_lower[from..].trim_start();
+        if !before_ok || !rest.starts_with('=') {
+            continue;
+        }
+        let vstart = tag.len() - rest.len() + 1;
+        let v = tag[vstart..].trim_start();
+        let q = v.chars().next()?;
+        return Some(if q == '"' || q == '\'' {
+            v[1..].split(q).next().unwrap_or("").to_string()
+        } else {
+            v.split(|c: char| c.is_whitespace() || c == '/').next().unwrap_or("").to_string()
+        });
+    }
+    None
+}
+
+fn title_tag(html: &str) -> Option<String> {
+    let lower = html.to_ascii_lowercase();
+    let i = lower.find("<title")?;
+    let open_end = i + lower[i..].find('>')? + 1;
+    let close = open_end + lower[open_end..].find("</title")?;
+    Some(html[open_end..close].to_string())
+}
+
+/// The HTML entities titles use: named basics and numeric ones.
+fn decode_entities(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find('&') {
+        out.push_str(&rest[..i]);
+        rest = &rest[i..];
+        let Some(semi) = rest[..rest.len().min(12)].find(';') else {
+            out.push('&');
+            rest = &rest[1..];
+            continue;
+        };
+        let name = &rest[1..semi];
+        let ch = match name {
+            "amp" => Some('&'),
+            "lt" => Some('<'),
+            "gt" => Some('>'),
+            "quot" => Some('"'),
+            "apos" => Some('\''),
+            "nbsp" => Some(' '),
+            "ndash" => Some('\u{2013}'),
+            "mdash" => Some('\u{2014}'),
+            "lsquo" => Some('\u{2018}'),
+            "rsquo" => Some('\u{2019}'),
+            "ldquo" => Some('\u{201c}'),
+            "rdquo" => Some('\u{201d}'),
+            "hellip" => Some('\u{2026}'),
+            _ if name.starts_with("#x") || name.starts_with("#X") => u32::from_str_radix(&name[2..], 16).ok().and_then(char::from_u32),
+            _ if name.starts_with('#') => name[1..].parse::<u32>().ok().and_then(char::from_u32),
+            _ => None,
+        };
+        match ch {
+            Some(c) => {
+                out.push(c);
+                rest = &rest[semi + 1..];
+            }
+            None => {
+                out.push('&');
+                rest = &rest[1..];
+            }
         }
     }
-    let first: String = words.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(50).collect();
-    if first.is_empty() {
-        "Shared".into()
-    } else {
-        first
-    }
+    out.push_str(rest);
+    out
 }
 
 /// Shared words as Markdown: line breaks kept, and anything that looks like an HTML
@@ -319,6 +497,20 @@ fn find_note<S: Storage>(notes: &Notes<S>, url: &str) -> Result<Option<(String, 
 /// Saves a share: `text` and `subject` as another app handed them over, and the
 /// files the Android side already copied in. See the module notes for the rules.
 pub fn save<S: Storage>(notes: &Notes<S>, text: &str, subject: &str, files: &[Attached], now: Stamp) -> Result<Saved> {
+    save_with_page(notes, text, subject, "", files, now)
+}
+
+/// [`save`], with the start of the shared page's HTML (empty if it wasn't
+/// fetched): a new note is named after the page's own title when the sharing app
+/// gave no subject.
+pub fn save_with_page<S: Storage>(
+    notes: &Notes<S>,
+    text: &str,
+    subject: &str,
+    page_html: &str,
+    files: &[Attached],
+    now: Stamp,
+) -> Result<Saved> {
     let (words, raw_url) = split(text);
     let url = clean_url(&raw_url);
     let mut out = Saved { url: url.clone(), ..Default::default() };
@@ -378,7 +570,7 @@ pub fn save<S: Storage>(notes: &Notes<S>, text: &str, subject: &str, files: &[At
         }
         None => {
             ensure_dirs(notes.storage(), INBOX)?;
-            out.note = notes.create_note(INBOX, &title_for(subject, &url, &words), new_text.as_bytes(), now)?;
+            out.note = notes.create_note(INBOX, &title_for(subject, &title_from_html(page_html), &url, &words), new_text.as_bytes(), now)?;
             out.created = true;
         }
     }
@@ -529,11 +721,55 @@ mod tests {
 
     #[test]
     fn titles_and_hosts() {
-        assert_eq!(title_for("  A  post ", "", ""), "A post");
-        assert_eq!(title_for("", "https://www.example.com/a/b/", ""), "example.com/a/b");
-        assert_eq!(title_for("https://x.y", "", "some words here"), "some words here");
-        assert_eq!(title_for("", "", ""), "Shared");
+        assert_eq!(title_for("  A  post ", "", "", ""), "A post");
+        assert_eq!(title_for("", "", "https://www.example.com/a/b/", ""), "example.com");
+        assert_eq!(title_for("https://x.y", "", "", "some words here"), "some words here");
+        assert_eq!(title_for("Including link: https://x.y/", "", "", "some words"), "some words");
+        assert_eq!(title_for("", "The Page", "https://x.y/", "some words"), "The Page");
+        assert_eq!(title_for("", "", "", ""), "Shared");
+        let long = "Markets slid on Tuesday as investors weighed the latest inflation figures against hopes";
+        assert_eq!(title_for("", "", "", long), "Markets slid on Tuesday as investors weighed the latest");
         assert_eq!(host_of("https://www.youtube.com/watch?v=x"), "youtube.com");
         assert_eq!(link_to("Inbox", "Attachments/2026-12/a b.png"), "<../Attachments/2026-12/a b.png>");
+    }
+
+    /// What Chrome on the Pixel 7a handed over for a highlight on bloomberg.com
+    /// (Rohit's recording, Dec 2026): no title, and an "Including link:" line.
+    #[test]
+    fn a_chrome_including_link_share_is_named_after_the_page() {
+        let text = "Including link: https://www.bloomberg.com/\n\"Stocks rose as traders bet the Fed will cut rates\"\nhttps://www.bloomberg.com/news/articles/2026-12-04/stocks-rise#:~:text=Stocks%20rose";
+        let (w, u) = split(text);
+        assert_eq!(w, "Stocks rose as traders bet the Fed will cut rates");
+        assert!(u.starts_with("https://www.bloomberg.com/news/articles/"));
+        assert_eq!(split("Including link: https://a.com/p"), (String::new(), "https://a.com/p".to_string()));
+
+        let (_d, n) = open();
+        let html = r#"<html><head><meta charset="utf-8"><title>Bloomberg</title>
+            <meta content="Stocks Rise as Traders Bet on Fed Cut &amp; Bonds Rally" property="og:title"></head>"#;
+        let s = save_with_page(&n, text, "Including link: https://www.bloomberg.com/", html, &[], now()).unwrap();
+        assert_eq!(s.note, "Inbox/Stocks Rise as Traders Bet on Fed Cut & Bonds Rally.md");
+        let body = read(&n, &s.note);
+        assert!(!body.contains("Including link"), "{body}");
+        assert!(body.starts_with("Stocks rose as traders"), "{body}");
+        assert!(body.contains("Source: [https://www.bloomberg.com/news/articles/2026-12-04/stocks-rise]"), "{body}");
+
+        // Offline (nothing fetched): the first words of the highlight.
+        let (_d, n) = open();
+        let s = save_with_page(&n, text, "Including link: https://www.bloomberg.com/", "", &[], now()).unwrap();
+        assert_eq!(s.note, "Inbox/Stocks rose as traders bet the Fed will cut rates.md");
+    }
+
+    #[test]
+    fn page_titles_from_html() {
+        assert_eq!(title_from_html("<title>  A &quot;good&quot;\n page &#8212; Site </title>"), "A \"good\" page \u{2014} Site");
+        assert_eq!(title_from_html("<meta name='twitter:title' content='Tw'><title>T</title>"), "Tw");
+        assert_eq!(title_from_html(r#"<meta property="og:title" content="OG"><title>T</title>"#), "OG");
+        assert_eq!(title_from_html("<title>Are you a robot?</title>"), "");
+        assert_eq!(title_from_html("<title>Just a moment...</title>"), "");
+        assert_eq!(title_from_html("<p>no title</p>"), "");
+        assert_eq!(title_from_html("<title>Error rates fall in new chips</title>"), "Error rates fall in new chips");
+        assert_eq!(title_from_html("<title>Access Denied | Site</title>"), "");
+        assert_eq!(title_from_html(""), "");
+        assert_eq!(title_from_html("<title>Fish &amp chips &#x41;</title>"), "Fish &amp chips A");
     }
 }

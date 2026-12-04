@@ -60,6 +60,7 @@ html.android body { background: var(--bg); }
 .ph-group { position: absolute; left: 0; right: 0; padding: 16px 20px 0; font-size: 12.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 .ph-slot { position: absolute; left: 0; right: 0; overflow: hidden; }
 .ph-swipe-bg { position: absolute; top: 0; right: 0; bottom: 1px; left: 0; background: var(--accent); color: #fff; display: flex; align-items: center; justify-content: flex-end; padding-right: 24px; font-weight: 600; font-size: 14px; }
+.ph-swipe-bg.right { justify-content: flex-start; padding-right: 0; padding-left: 24px; }
 .ph-row {
   position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: var(--bg);
   padding: 12px 20px; display: flex; flex-direction: column;
@@ -70,6 +71,8 @@ html.android body { background: var(--bg); }
 .ph-row.gone { transition: transform 0.16s ease-in; }
 .ph-row:active { background: var(--hover); }
 .ph-row.sel { background: var(--panel); }
+/* A long press opens the note's actions, not Android's text selection. */
+.ph-row { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .ph-row:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
 .ph-row .t { display: flex; justify-content: space-between; align-items: baseline; }
 .ph-row .t b { font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -140,6 +143,16 @@ html.android body { background: var(--bg); }
 .ph-btn.ghost { background: var(--panel) !important; color: var(--text) !important; }
 .ph-btn.danger { background: var(--accent) !important; color: #fff !important; }
 .ph-empty .ph-btn { flex: none; margin-top: 10px; }
+.ph-sheet > .ph-btn { flex: none; }
+.ph-stitle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ph-acts { display: flex; flex-direction: column; margin-left: -8px; margin-right: -8px; }
+.ph-acts-scroll { max-height: min(50vh, 360px); overflow-y: auto; }
+.ph-act { display: flex; align-items: center; height: 52px; padding: 0 12px; border-radius: 14px; font-size: 16px; font-weight: 500; color: var(--text); text-align: left; }
+.ph-act:active { background: var(--hover); }
+.ph-act > svg { width: 20px; height: 20px; margin-right: 16px; flex: none; color: var(--muted); }
+.ph-act.danger, .ph-act.danger > svg { color: var(--accent); }
+.ph-act.here { color: var(--muted); }
+.ph-act > svg.end { margin: 0 0 0 auto; color: var(--accent); }
 
 /* Snackbar */
 .ph-snack {
@@ -261,3 +274,23 @@ html.ime .ph-short .ph-fab { display: none; }
 .ph-flist > * + * { margin-top: 2px; }
 .ph-flist .ph-empty { flex: none; padding: 40px 24px; }
 .ph-flist .ph-dhint { margin: 12px 16px 4px; }
+
+/* Motion: one short fade-and-rise for whatever comes in (a panel, search, a note),
+   a plain fade for Home coming back and for a folder's list, and a quicker fade
+   out for a panel that closes. Only once the app is up (.ph-motion), so the first
+   screen never blinks. Android 11 (Chrome 83) has no separate translate, so a
+   centred panel has its own keyframes. */
+.ph-motion .ph-panel, .ph-motion .ph-searching, .ph-motion .ph-solo > .ph-editor { animation: ph-enter 0.2s cubic-bezier(0.2, 0, 0, 1) both; }
+.ph-motion .ph-solo > .ph-home, .ph-motion .ph-list[data-test=list], .ph-motion .ph-swap { animation: ph-fade 0.18s ease-out both; }
+.ph-motion .ph-pane-note > .ph-editor { animation: ph-fade 0.16s ease-out both; }
+.ph-panel.leaving, .ph-motion .ph-panel.leaving { animation: ph-leave 0.15s ease-in both; pointer-events: none; }
+.ph-motion.ph-medium .ph-panel, .ph-motion.ph-expanded .ph-panel { animation-name: ph-enter-mid; }
+.ph-motion.ph-medium .ph-panel.leaving, .ph-motion.ph-expanded .ph-panel.leaving { animation-name: ph-leave-mid; }
+@keyframes ph-enter { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes ph-leave { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(8px); } }
+@keyframes ph-enter-mid { from { opacity: 0; transform: translate(-50%, 12px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes ph-leave-mid { from { opacity: 1; transform: translate(-50%, 0); } to { opacity: 0; transform: translate(-50%, 8px); } }
+@keyframes ph-fade { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .ph-motion .ph-panel, .ph-motion .ph-searching, .ph-motion .ph-editor, .ph-motion .ph-home, .ph-motion .ph-list, .ph-motion .ph-swap, .ph-panel.leaving { animation: none !important; }
+}
