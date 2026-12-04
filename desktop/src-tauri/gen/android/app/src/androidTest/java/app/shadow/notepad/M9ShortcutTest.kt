@@ -294,7 +294,7 @@ class M9ShortcutTest {
         Log.i(TAG, "PASS launcher: the app is in the app list")
 
         // Long-press: New note and Search.
-        icon.longClick()
+        longPress(icon)
         val search = waitFor("Search in the shortcut menu", By.text("Search").pkg(launcherPkg()), By.text("Search notes").pkg(launcherPkg()), timeout = 10_000)
         waitFor("New note in the shortcut menu", By.text("New note"), timeout = 5_000)
         Thread.sleep(800)
@@ -310,7 +310,7 @@ class M9ShortcutTest {
         device.pressHome()
         Thread.sleep(1_500)
         val before = notes()
-        findInAppList().longClick()
+        longPress(findInAppList())
         waitFor("New note in the shortcut menu", By.text("New note"), timeout = 10_000).click()
         expectNewNote(before, "New note from the launcher")
         Thread.sleep(1_000)
@@ -331,6 +331,16 @@ class M9ShortcutTest {
         )?.activityInfo?.packageName
         val pkg = home?.takeIf { it != "android" && it != "com.android.settings" }
         return if (pkg != null) Pattern.compile(Pattern.quote(pkg)) else Pattern.compile("^(?!" + Pattern.quote(ctx.packageName) + "$).*")
+    }
+
+    /**
+     * Holds a finger on the icon for about a second and a half. UiObject2.longClick lifts too
+     * soon for the Pixel launcher's shortcut menu on Android 16.
+     */
+    private fun longPress(o: UiObject2) {
+        val c = o.visibleCenter
+        device.swipe(c.x, c.y, c.x + 1, c.y + 1, 300)
+        Thread.sleep(500)
     }
 
     /** The app's icon in the launcher's app list (swipe up from Home, scroll if need be). */

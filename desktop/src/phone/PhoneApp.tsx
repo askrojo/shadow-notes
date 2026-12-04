@@ -238,6 +238,7 @@ export default function PhoneApp() {
       void refresh();
       await openNote(path, 'title');
     } catch (e) {
+      console.warn(`new note: ${String(e)}`);
       say(`Couldn't make a note: ${String(e)}`);
     }
   };
@@ -338,22 +339,36 @@ export default function PhoneApp() {
   };
 
   // ---- Android: shares, Back, and what the tests read ----
+  const pendingAction = useRef<'new' | 'search' | null>(null);
+  const actionRef = useRef<() => void>(() => {});
+  actionRef.current = () => {
+    const action = pendingAction.current;
+    if (!action) return;
+    pendingAction.current = null;
+    console.info(`shortcut: ${action}`);
+    setSheet(null);
+    setPanel(null);
+    setDrawer(false);
+    if (action === 'new') {
+      void newNote();
+    } else {
+      void (async () => {
+        if (open && !twoPane) await closeNote();
+        fromSearch.current = false;
+        setSearching(true);
+      })();
+    }
+  };
+  useEffect(() => {
+    if (data) actionRef.current();
+  }, [data]);
   const shareRef = useRef<(s: Parameters<Parameters<typeof onShare>[0]>[0]) => void>(() => {});
   shareRef.current = (shared) => {
-    // The launcher's shortcuts (plan M9): New note, or Search.
+    // The launcher's shortcuts (plan M9): New note, or Search. They wait for Home's
+    // first listing, so a start straight into one finds the notes folder open.
     if (shared.action) {
-      setSheet(null);
-      setPanel(null);
-      setDrawer(false);
-      if (shared.action === 'new') {
-        void newNote();
-      } else {
-        void (async () => {
-          if (open && !twoPane) await closeNote();
-          fromSearch.current = false;
-          setSearching(true);
-        })();
-      }
+      pendingAction.current = shared.action;
+      if (data) actionRef.current();
       return;
     }
     // The share sheet saved it already; Open shows the note.

@@ -859,7 +859,8 @@ m9() {
 
   # 2. The instrumented test: the icon as Android loads it, the shortcut intents from a
   # warm start, and the launcher (app list, long-press menu, both shortcuts).
-  GRADLE_EXTRA="-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true" connected_test M9ShortcutTest shadow-m9
+  GRADLE_EXTRA="-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true" connected_test M9ShortcutTest "shadow-m9|shadow-settings"
+  grep -E "Console.*(shortcut|new note):|START u0 .*app.shadow.notepad" "$out/logcat.txt" | cut -c1-220 | head -n 20
   check() { if grep -q "PASS $1" "$out/device-test.log"; then pass "  $2"; else fail "  $2" "see device-test.log and test-results/"; fi; }
   check "picked" "instrumented: fresh install, pick Documents/Shadow"
   check "icon" "instrumented: the icon and round icon load as adaptive icons with a monochrome layer"
