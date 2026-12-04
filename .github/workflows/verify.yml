@@ -12,13 +12,13 @@ on:
       milestone:
         description: 'Milestones, for example M0 M1'
         type: string
-        default: M0 M1 M2 M3 M4 M5 M6
+        default: M0 M1 M2 M3 M4 M5 M6 M7
 
 permissions:
   contents: read
 
 env:
-  M: ${{ inputs.milestone || 'M0 M1 M2 M3 M4 M5 M6' }}
+  M: ${{ inputs.milestone || 'M0 M1 M2 M3 M4 M5 M6 M7' }}
   NDK_VERSION: 30.0.16248370
 
 jobs:
@@ -128,6 +128,8 @@ jobs:
           arch: x86_64
           profile: ${{ matrix.profile }}
           disable-animations: true
+          # Room for M7's 200 MB video share (the file and its copy).
+          disk-size: 6000M
           script: bash desktop/scripts/verify.sh $MS
 
       - name: Results

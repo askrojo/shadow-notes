@@ -23,4 +23,46 @@
     <string name="access_cancelled">shadow notes needs a folder to keep your notes in.</string>
     <string name="access_lost">Your notes folder moved or access was removed.</string>
     <string name="access_lost_button">Choose folder again</string>
+
+    <!-- The share sheet (plan M7) -->
+    <string name="share_saving">Saving to Inbox…</string>
+    <string name="share_copying_title">Copying into your notes folder</string>
+    <string name="share_copying">%1$s of %2$s</string>
+    <string name="share_saved">Saved to Inbox</string>
+    <string name="share_already">Already in Inbox</string>
+    <string name="share_undo">Undo</string>
+    <string name="share_undone">Removed</string>
+    <string name="share_open">Open</string>
+    <string name="share_close">Close</string>
+    <string name="share_not_now">Not now</string>
+    <string name="share_no_folder">Choose a notes folder first</string>
+    <string name="share_no_folder_text">shadow notes keeps your notes in a folder you pick. Open the app to choose it, then share again.</string>
+    <string name="share_failed">Couldn\'t save this</string>
+    <string name="share_nothing">There was nothing to save.</string>
+    <string name="share_too_big">\"%1$s\" is over 200 MB, so it was not added.</string>
+    <string name="share_unreadable">\"%1$s\" could not be read.</string>
+    <string name="share_what_highlight">highlight and link</string>
+    <string name="share_what_text">text</string>
+    <string name="share_what_link_title">link and title</string>
+    <string name="share_what_link">link</string>
+    <string name="share_what_picture">picture</string>
+    <string name="share_what_video">video</string>
+    <string name="share_what_audio">recording</string>
+    <string name="share_what_file">file</string>
+    <plurals name="share_what_pictures">
+        <item quantity="one">%d picture</item>
+        <item quantity="other">%d pictures</item>
+    </plurals>
+    <plurals name="share_what_videos">
+        <item quantity="one">%d video</item>
+        <item quantity="other">%d videos</item>
+    </plurals>
+    <plurals name="share_what_audios">
+        <item quantity="one">%d recording</item>
+        <item quantity="other">%d recordings</item>
+    </plurals>
+    <plurals name="share_what_files">
+        <item quantity="one">%d file</item>
+        <item quantity="other">%d files</item>
+    </plurals>
 </resources>

@@ -12,6 +12,7 @@ pub mod home;
 pub mod names;
 pub mod notes;
 pub mod search;
+pub mod share;
 pub mod starter;
 pub mod storage;
 pub mod time;

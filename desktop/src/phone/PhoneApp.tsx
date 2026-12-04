@@ -340,6 +340,12 @@ export default function PhoneApp() {
   // ---- Android: shares, Back, and what the tests read ----
   const shareRef = useRef<(s: Parameters<Parameters<typeof onShare>[0]>[0]) => void>(() => {});
   shareRef.current = (shared) => {
+    // The share sheet saved it already; Open shows the note.
+    if (shared.open) {
+      const path = shared.open;
+      void refresh().then(() => openNote(path), (e) => say(String(e)));
+      return;
+    }
     void saveShare(shared).then(
       async (o) => {
         await refresh();

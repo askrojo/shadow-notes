@@ -21,6 +21,8 @@ pub mod contract;
 pub mod onboard;
 #[cfg(target_os = "android")]
 pub mod saf;
+#[cfg(target_os = "android")]
+pub mod share;
 
 /// Splits a tree-relative path for the bridge; shared with tests on the computer.
 pub fn full_path(base: &str, path: &str) -> String {

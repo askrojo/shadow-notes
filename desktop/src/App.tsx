@@ -752,6 +752,11 @@ export default function App() {
   // Android: things shared from other apps land in a note, which opens.
   const shareRef = useRef<(s: Parameters<Parameters<typeof onShare>[0]>[0]) => void>(() => {});
   shareRef.current = (shared) => {
+    if (shared.open) {
+      const path = shared.open;
+      void refresh().then(() => show(path));
+      return;
+    }
     void saveShare(shared).then(
       async (o) => {
         await refresh();
