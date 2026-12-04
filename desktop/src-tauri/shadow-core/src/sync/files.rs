@@ -1,5 +1,8 @@
 //! The notes folder as sync sees it: every file in it (notes and attachments), by
-//! path and content hash, and the few ways sync changes it. All of it goes through
+//! path and content hash, and every folder in it (empty ones too), and the few
+//! ways sync changes it. A folder is listed as its path with a `/` at the end
+//! (`Work/`) and the hash [`DIR`], so it is created, kept and deleted on the
+//! other device like a file, whether or not it holds any notes. All of it goes through
 //! the [`Storage`] trait, so it works the same on the computer and on the phone's
 //! picked folder.
 //!
@@ -24,8 +27,15 @@ fn err<E: std::fmt::Display>(e: E) -> String {
 pub const MAX_FILE: u64 = 200 * 1024 * 1024;
 /// Folders sync never looks into (besides hidden ones: `.trash`, `.shadow-tmp`, `.git`).
 pub const SKIPPED_FOLDERS: [&str; 1] = ["node_modules"];
-/// The folder an emptied folder is never removed for (the share sheet's home).
-const INBOX: &str = "Inbox";
+/// The hash a folder has in the manifest.
+pub const DIR: &str = "dir";
+/// Files that don't stop a folder from counting as empty (and go with it).
+const JUNK: [&str; 3] = ["desktop.ini", "thumbs.db", ".ds_store"];
+
+/// Whether a manifest path is a folder (`Work/`, `Work/Clients/`).
+pub fn is_dir(path: &str) -> bool {
+    path.ends_with('/')
+}
 
 /// The notes folder sync works on: its storage, and the lock the app's saves take.
 #[derive(Clone)]
@@ -85,12 +95,14 @@ pub fn is_note(path: &str) -> bool {
     path.to_ascii_lowercase().ends_with(".md")
 }
 
-/// Every file in the notes folder that sync carries, with its hash.
+/// Every file in the notes folder that sync carries, with its hash, and every
+/// folder, as `Work/` with the hash [`DIR`].
 pub fn manifest(f: &Folder, cache: &HashCache) -> Result<Hashes> {
     let mut out = Hashes::new();
     let mut seen = HashMap::new();
+    let mut dirs = Vec::new();
     let known = std::mem::take(&mut *cache.0.lock().unwrap());
-    walk(f.s(), "", &mut |rel, size, mtime| {
+    walk(f.s(), "", &mut dirs, &mut |rel, size, mtime| {
         let h = match known.get(rel).filter(|(s, m, _)| *s == size && *m == mtime) {
             Some((_, _, h)) => h.clone(),
             None => match f.s().read(rel) {
@@ -102,17 +114,24 @@ pub fn manifest(f: &Folder, cache: &HashCache) -> Result<Hashes> {
         out.insert(rel.to_string(), h);
     })?;
     *cache.0.lock().unwrap() = seen;
+    for d in dirs {
+        out.insert(format!("{d}/"), DIR.to_string());
+    }
     Ok(out)
 }
 
-fn walk(s: &dyn Storage, dir: &str, f: &mut dyn FnMut(&str, u64, i64)) -> Result<()> {
+fn walk(s: &dyn Storage, dir: &str, dirs: &mut Vec<String>, f: &mut dyn FnMut(&str, u64, i64)) -> Result<()> {
     for e in s.list(dir).map_err(err)? {
         if skipped(&e.name, e.is_dir) {
             continue;
         }
         let child = join(dir, &e.name);
         if e.is_dir {
-            let _ = walk(s, &child, f);
+            // Listed only if it can be read, so a folder sync can't look into is
+            // never taken for an empty one.
+            if walk(s, &child, dirs, f).is_ok() {
+                dirs.push(child);
+            }
         } else if e.size <= MAX_FILE {
             f(&child, e.size, e.modified_ms);
         }
@@ -123,6 +142,7 @@ fn walk(s: &dyn Storage, dir: &str, f: &mut dyn FnMut(&str, u64, i64)) -> Result
 /// A path another device sent, checked: inside the notes folder, nothing hidden,
 /// every part a name Windows and Android can both hold (plan C5).
 pub fn checked(rel: &str) -> Result<()> {
+    let rel = rel.strip_suffix('/').unwrap_or(rel);
     crate::storage::check_path(rel).map_err(err)?;
     if rel.is_empty() {
         return Err("not a path sync can use: (empty)".into());
@@ -147,9 +167,14 @@ fn current(s: &dyn Storage, rel: &str) -> Result<Option<String>> {
     }
 }
 
-/// The file's bytes, if it still has hash `expect`.
+/// The file's bytes, if it still has hash `expect`. A folder that is still there
+/// reads as no bytes.
 pub fn read(f: &Folder, rel: &str, expect: &str) -> Result<Option<Vec<u8>>> {
     checked(rel)?;
+    if let Some(d) = rel.strip_suffix('/') {
+        let there = matches!(f.s().stat(d).map_err(err)?, Some(e) if e.is_dir);
+        return Ok((there && expect == DIR).then(Vec::new));
+    }
     match f.s().read(rel) {
         Ok(bytes) if hash(&bytes) == expect => Ok(Some(bytes)),
         Ok(_) | Err(Error::NotFound(_)) => Ok(None),
@@ -162,6 +187,10 @@ pub fn read(f: &Folder, rel: &str, expect: &str) -> Result<Option<Vec<u8>>> {
 /// loses nothing.
 pub fn write(f: &Folder, rel: &str, bytes: &[u8], expect: Option<&str>) -> Result<bool> {
     checked(rel)?;
+    if let Some(d) = rel.strip_suffix('/') {
+        // A folder: made, with any folders above it, if it isn't there yet.
+        return f.locked(|| ensure_dirs(f.s(), d).map(|_| true).map_err(err));
+    }
     f.locked(|| {
         if current(f.s(), rel)?.as_deref() != expect {
             return Ok(false);
@@ -172,17 +201,32 @@ pub fn write(f: &Folder, rel: &str, bytes: &[u8], expect: Option<&str>) -> Resul
 }
 
 /// Moves `rel` to the trash if it still has hash `expect`. Gone already counts as done.
+/// A folder goes only once it is empty (its notes went first, each to the trash);
+/// one that still holds something stays, and false.
 pub fn trash(f: &Folder, rel: &str, expect: &str, now_ms: i64) -> Result<bool> {
     checked(rel)?;
-    let done = f.locked(|| match current(f.s(), rel)? {
+    if let Some(d) = rel.strip_suffix('/') {
+        return f.locked(|| remove_empty_dir(f.s(), d));
+    }
+    f.locked(|| match current(f.s(), rel)? {
         None => Ok(true),
         Some(h) if h == expect => trash::trash(f.s(), rel, now_ms).map(|_| true).map_err(err),
         Some(_) => Ok(false),
-    })?;
-    if done {
-        remove_empty_parents(f.s(), rel);
+    })
+}
+
+fn remove_empty_dir(s: &dyn Storage, dir: &str) -> Result<bool> {
+    match s.stat(dir).map_err(err)? {
+        None => return Ok(true),
+        Some(e) if !e.is_dir => return Ok(false),
+        Some(_) => {}
     }
-    Ok(done)
+    let empty = s.list(dir).map_err(err)?.iter().all(|e| !e.is_dir && JUNK.iter().any(|j| e.name.eq_ignore_ascii_case(j)));
+    if !empty {
+        return Ok(false);
+    }
+    s.delete(dir).map_err(err)?;
+    Ok(true)
 }
 
 /// Renames (or moves) `from` to `to` if `from` still has hash `expect` and nothing
@@ -190,7 +234,10 @@ pub fn trash(f: &Folder, rel: &str, expect: &str, now_ms: i64) -> Result<bool> {
 pub fn rename(f: &Folder, from: &str, to: &str, expect: &str) -> Result<bool> {
     checked(from)?;
     checked(to)?;
-    let done = f.locked(|| -> Result<bool> {
+    if is_dir(from) || is_dir(to) {
+        return Err(format!("folders aren't renamed by sync: {from}"));
+    }
+    f.locked(|| -> Result<bool> {
         let s = f.s();
         if current(s, from)?.as_deref() != Some(expect) {
             return Ok(false);
@@ -219,30 +266,7 @@ pub fn rename(f: &Folder, from: &str, to: &str, expect: &str) -> Result<bool> {
             }
         }
         Ok(true)
-    })?;
-    if done && split(from).0 != split(to).0 {
-        remove_empty_parents(f.s(), from);
-    }
-    Ok(done)
-}
-
-/// A folder emptied by sync goes too (the other device deleted or moved it), except Inbox.
-fn remove_empty_parents(s: &dyn Storage, rel: &str) {
-    let mut dir = rel;
-    while let Some((parent, _)) = dir.rsplit_once('/') {
-        if parent.eq_ignore_ascii_case(INBOX) {
-            return;
-        }
-        match s.list(parent) {
-            Ok(l) if l.is_empty() => {
-                if s.delete(parent).is_err() {
-                    return;
-                }
-            }
-            _ => return,
-        }
-        dir = parent;
-    }
+    })
 }
 
 #[cfg(test)]
@@ -282,7 +306,8 @@ mod tests {
         let cache = HashCache::default();
         let m = manifest(&f, &cache).unwrap();
         let keys: Vec<_> = m.keys().cloned().collect();
-        assert_eq!(keys, vec!["Inbox/a.md"]);
+        assert_eq!(keys, vec!["Inbox/", "Inbox/a.md"]);
+        assert_eq!(m["Inbox/"], DIR);
         assert_eq!(m["Inbox/a.md"], hash(b"hi"));
         // The second time comes from the cache, and still notices a change.
         put(&f, "Inbox/a.md", "hello");
@@ -300,8 +325,8 @@ mod tests {
         assert_eq!(text(&f, "Notes/n.md"), "two");
         assert!(!trash(&f, "Notes/n.md", &hash(b"one"), 1).unwrap());
         assert!(trash(&f, "Notes/n.md", &hash(b"two"), 1).unwrap());
-        // The emptied folder went too, and the note is in the trash.
-        assert!(f.s().stat("Notes").unwrap().is_none());
+        // The note is in the trash; the emptied folder stays (its delete travels on its own).
+        assert!(f.s().stat("Notes").unwrap().is_some());
         assert_eq!(trash::list(f.s()).unwrap().len(), 1);
     }
 
@@ -313,10 +338,40 @@ mod tests {
         assert!(!rename(&f, "Old/Plan.md", "Work/Launch.md", &hash(b"two")).unwrap());
         assert!(rename(&f, "Old/Plan.md", "Work/Launch.md", &hash(b"one")).unwrap());
         assert_eq!(text(&f, "Work/Launch.md"), "one");
-        assert!(f.s().stat("Old").unwrap().is_none());
+        assert!(f.s().stat("Old").unwrap().is_some());
         // Never over another file.
         write(&f, "Work/Other.md", b"x", None).unwrap();
         assert!(!rename(&f, "Work/Launch.md", "Work/Other.md", &hash(b"one")).unwrap());
+    }
+
+    #[test]
+    fn folders_are_listed_made_and_removed_when_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = folder(dir.path());
+        ensure_dirs(f.s(), "Ideas/Later").unwrap();
+        ensure_dirs(f.s(), ".git/objects").unwrap();
+        put(&f, "Work/a.md", "a");
+        let m = manifest(&f, &HashCache::default()).unwrap();
+        let keys: Vec<_> = m.keys().cloned().collect();
+        assert_eq!(keys, vec!["Ideas/", "Ideas/Later/", "Work/", "Work/a.md"]);
+        // Read as no bytes, made with the folders above it.
+        assert_eq!(read(&f, "Ideas/", DIR).unwrap(), Some(vec![]));
+        assert_eq!(read(&f, "Gone/", DIR).unwrap(), None);
+        assert!(write(&f, "Plans/2027/", b"", None).unwrap());
+        assert!(f.s().stat("Plans/2027").unwrap().unwrap().is_dir);
+        assert!(write(&f, "Plans/2027/", b"", Some(DIR)).unwrap());
+        // Removed only when empty (junk files aside); gone already counts as done.
+        assert!(!trash(&f, "Work/", DIR, 1).unwrap());
+        assert!(f.s().stat("Work").unwrap().is_some());
+        assert!(!trash(&f, "Ideas/", DIR, 1).unwrap());
+        assert!(trash(&f, "Ideas/Later/", DIR, 1).unwrap());
+        put(&f, "Ideas/desktop.ini", "x");
+        assert!(trash(&f, "Ideas/", DIR, 1).unwrap());
+        assert!(f.s().stat("Ideas").unwrap().is_none());
+        assert!(trash(&f, "Ideas/", DIR, 1).unwrap());
+        assert!(checked("Work/").is_ok());
+        assert!(checked("/").is_err());
+        assert!(checked(".git/").is_err());
     }
 
     #[test]
