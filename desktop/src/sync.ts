@@ -204,17 +204,24 @@ export class CameraDenied extends Error {
   }
 }
 
-/** Scans a pairing QR code with the camera (phone only). Null if cancelled. */
-export async function scanQr(): Promise<string | null> {
-  const { scan, Format, checkPermissions, requestPermissions } = await import('@tauri-apps/plugin-barcode-scanner');
-  let perm = await checkPermissions();
-  if (perm !== 'granted') perm = await requestPermissions();
-  if (perm !== 'granted') throw new CameraDenied();
-  try {
-    const r = await scan({ formats: [Format.QRCode], windowed: false });
-    return r.content || null;
-  } catch (e) {
-    if (/cancel/i.test(String(e))) return null;
-    throw e;
-  }
+/**
+ * Scans a pairing QR code with the camera (phone only). Null if cancelled.
+ * MainActivity.kt asks for the camera and runs ZXing's scanner on the phone (no
+ * Google services, no network), then answers with a `shadow-qr` event.
+ */
+export function scanQr(): Promise<string | null> {
+  const b = (window as unknown as { ShadowAndroid?: { postMessage(m: string): void } }).ShadowAndroid;
+  if (!b) return Promise.reject(new CameraDenied());
+  return new Promise((resolve, reject) => {
+    const done = (e: Event) => {
+      window.removeEventListener('shadow-qr', done);
+      const r = ((e as CustomEvent).detail ?? {}) as { text?: string; cancelled?: boolean; denied?: boolean; error?: string };
+      if (r.text) resolve(r.text);
+      else if (r.denied) reject(new CameraDenied());
+      else if (r.error) reject(new Error(r.error));
+      else resolve(null);
+    };
+    window.addEventListener('shadow-qr', done);
+    b.postMessage(JSON.stringify({ type: 'scanQr' }));
+  });
 }

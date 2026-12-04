@@ -994,6 +994,13 @@ m10() {
     fail "bundletool dump manifest" "see bundletool-dump.log"
   fi
 
+  # Extra (C8, Rohit 2026-12-04): Data safety says no data collected, so no Google ML
+  # Kit or Play services code (it sends Google diagnostics) is in the bundle. The QR
+  # scanner is ZXing, which works on the phone alone.
+  local gms; gms=$(unzip -p "$aab" 'base/dex/*.dex' | grep -acE 'Lcom/google/mlkit/|Lcom/google/android/gms/|Lcom/google/firebase/')
+  if [ "$gms" = 0 ]; then pass "no ML Kit, Play services or Firebase classes in the AAB's dex (QR scanning is ZXing, on the phone)"
+  else fail "no ML Kit, Play services or Firebase classes in the AAB" "$gms dex matches"; fi
+
   # 4. Plan: llvm-readelf -l on each .so shows Align 0x4000 (16 KB pages): every LOAD
   # segment of every native library, in every ABI.
   local readelf; readelf=$(ls "$NDK_HOME"/toolchains/llvm/prebuilt/*/bin/llvm-readelf 2>/dev/null | head -n 1)

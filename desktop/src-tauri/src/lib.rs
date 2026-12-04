@@ -605,8 +605,6 @@ pub fn run() {
     // Opening the app again while it is hidden in the tray shows that window.
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| tray::show_main(app)));
-    #[cfg(mobile)]
-    let builder = builder.plugin(tauri_plugin_barcode_scanner::init());
     builder
         // The plugin's page script would open any `target="_blank"` link on a plain
         // click, links in notes included. Links open only through openLink() in

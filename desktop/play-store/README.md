@@ -21,46 +21,27 @@ artifact of the **Android plan checks** workflow (`verify.sh M10`), built with
 
 ## Data safety
 
-How the form's questions map to what the app does. "We" never receive anything;
-the only data that leaves the device to anyone but the person's own paired devices
-is Google ML Kit's diagnostics (see the note below).
+Plan C8: no data collected, data stays on the device and the person's own Wi-Fi,
+encrypted in transit.
 
-**Does your app collect or share any of the required user data types?** Yes
-(ML Kit's diagnostics only, see below). If ML Kit is ever replaced with an offline
-scanner, the answer becomes **No**.
+**Does your app collect or share any of the required user data types?** **No.**
 
-**Is all of the user data collected by your app encrypted in transit?** Yes.
+That is the whole form: answering No skips the data-type questions. Why it is true:
 
-**Do you provide a way for users to request that their data is deleted?** No
-account and no data held by us; answer "No" and explain in the policy that the
-notes are local files the person deletes themselves.
-
-Data types (only these):
-
-| Data type | Collected | Shared | Optional? | Purpose |
-|---|---|---|---|---|
-| App info and performance → Diagnostics | Yes (by Google ML Kit, when scanning a pairing QR code) | No | Optional (scanning is optional; a code can be typed) | Analytics |
-| App info and performance → Other app performance data | Yes (same) | No | Optional | Analytics |
-| Device or other IDs | Yes (same: device model and a per-session id) | No | Optional | Analytics |
-
-Everything else is **not collected**: notes, files and docs, photos, contacts,
-location, messages, web browsing, personal info, app activity, financial info.
-
-Why this is not "collected" by Play's definition:
-
-- Notes, pictures, settings, the search index: stored on the device only.
-- Wi-Fi sync: device-to-device, end-to-end encrypted (Noise), over the person's own
-  network. Play's guidance: data that is transferred only between the user's own
-  devices without passing through the developer or a third party is not collection.
+- Notes, pictures, settings, the search index: stored on the device only. Nothing
+  is sent to us; there is no server, account, analytics, crash reporting or ads.
+- Wi-Fi sync: device to device, end-to-end encrypted (Noise), over the person's own
+  network. Play's guidance: data sent only between the user's own devices, never
+  through the developer or a third party, is not "collected".
+- Pairing QR codes are read on the phone by ZXing (`zxing-android-embedded`), which
+  has no network code. Google's ML Kit scanner was removed for this (Rohit,
+  2026-12-04: it sends Google diagnostics). `verify.sh M10` checks that no ML Kit,
+  Play services or Firebase classes are in the bundle.
 - Link cards (off by default on Android): a request straight to the website the
   person linked, like a browser visit. Nothing goes to us.
 
-ML Kit: the QR scanner (`tauri-plugin-barcode-scanner`) uses
-`play-services-mlkit-barcode-scanning`. Google's
-[ML Kit data disclosure](https://developers.google.com/ml-kit/android-data-disclosure)
-says all ML Kit SDKs send Google device information, app information, performance
-metrics, API configuration and error codes "for diagnostics and usage analytics",
-encrypted with HTTPS, and not transferred to third parties.
+If a future version adds an SDK that talks to a server (crash reporting, ads,
+analytics, Google services), this answer and the privacy policy must change first.
 
 ## Play App Signing with the existing key (C9)
 

@@ -50,10 +50,6 @@ shadow-android = { path = "shadow-android" }
 # Running the notes folder's opening at background priority, behind the window.
 libc = "0.2"
 
-[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
-# Scanning the pairing QR code with the camera.
-tauri-plugin-barcode-scanner = "=2.5.3"
-
 [target.'cfg(windows)'.dependencies]
 # Registering that helper with Chrome, Edge and Brave.
 winreg = "0.56"

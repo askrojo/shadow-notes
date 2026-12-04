@@ -1,7 +1,9 @@
 package app.shadow.notepad
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Bundle
 import android.util.Log
@@ -12,6 +14,8 @@ import app.shadow.android.Multicast
 import app.shadow.android.SafNative
 import app.shadow.android.WebShell
 import androidx.webkit.WebViewCompat
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import androidx.webkit.WebViewFeature
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -52,6 +56,46 @@ class MainActivity : TauriActivity() {
                 }, "shadow-change-folder").start()
             }
         }
+    }
+
+    /**
+     * Sync › Scan (plan M8): a pairing QR code, read on the phone by ZXing. No Google
+     * services and no network (plan C8: Play's Data safety says no data collected).
+     * The camera permission is asked here first, so a refusal comes straight back
+     * and the page offers typing the code instead. The page hears the outcome as a
+     * shadow-qr event: {text} scanned, {cancelled}, or {denied}.
+     */
+    private val askCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startScan() else tellQr(JSONObject().put("denied", true))
+    }
+    private val scanQr = registerForActivityResult(ScanContract()) { result ->
+        val text = result.contents
+        when {
+            !text.isNullOrEmpty() -> tellQr(JSONObject().put("text", text))
+            result.originalIntent?.hasExtra(com.google.zxing.client.android.Intents.Scan.MISSING_CAMERA_PERMISSION) == true ->
+                tellQr(JSONObject().put("denied", true))
+            else -> tellQr(JSONObject().put("cancelled", true))
+        }
+    }
+
+    private fun startScan() {
+        try {
+            scanQr.launch(
+                ScanOptions()
+                    .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                    .setPrompt(getString(R.string.scan_prompt))
+                    .setBeepEnabled(false)
+                    .setOrientationLocked(false)
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "QR scanner not started", e)
+            tellQr(JSONObject().put("error", e.message ?: "The camera could not start"))
+        }
+    }
+
+    private fun tellQr(outcome: JSONObject) {
+        Log.i(TAG, "scan: ${outcome.keys().asSequence().joinToString()}")
+        web?.evaluateJavascript("window.dispatchEvent(new CustomEvent('shadow-qr', { detail: $outcome }))", null)
     }
 
     private fun tellFolder(how: String) {
@@ -159,6 +203,11 @@ class MainActivity : TauriActivity() {
                 } catch (e: Exception) {
                     tellFolder("cancelled")
                 }
+                return@addWebMessageListener
+            }
+            if (type == "scanQr") {
+                if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) startScan()
+                else askCamera.launch(Manifest.permission.CAMERA)
                 return@addWebMessageListener
             }
             if (type == "takeShare") {
