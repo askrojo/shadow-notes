@@ -86,7 +86,7 @@ class M3OnboardingTest {
 
     private fun launchApp() {
         ctx.startActivity(
-            Intent(ctx, AccessActivity::class.java)
+            Intent().setClassName(ctx, "${ctx.packageName}.AccessActivity")
                 .setAction(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_LAUNCHER)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
@@ -101,7 +101,7 @@ class M3OnboardingTest {
 
     /** Home: MainActivity in front, and the page drawn inside the insets. */
     private fun waitForHome(what: String) {
-        if (!waitUntil(30_000) { resumed().contains("MainActivity") }) {
+        if (!waitUntil(30_000) { resumed().let { it.contains("MainActivity") || it.contains(".AccessActivity") } }) {
             shot("no-home-$what")
             fail("Home did not open after $what (in front: ${resumed()})")
         }
@@ -242,7 +242,7 @@ class M3OnboardingTest {
         launchApp()
         waitFor("the access-lost message", text(".*moved or access was removed.*"))
         assertTrue("no way to choose the folder again", device.hasObject(text("choose folder again")))
-        assertTrue("not on AccessActivity: ${resumed()}", resumed().contains("AccessActivity"))
+        assertTrue("not on onboarding: ${resumed()}", resumed().contains("OnboardActivity"))
         assertTrue("Welcome shown again after the grant was lost", !device.hasObject(text("get started")))
         Thread.sleep(800)
         shot("5-access-lost")

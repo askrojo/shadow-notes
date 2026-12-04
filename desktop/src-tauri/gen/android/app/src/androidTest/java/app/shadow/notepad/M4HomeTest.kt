@@ -89,7 +89,7 @@ class M4HomeTest {
         // What the last page reported is not what the new one shows.
         WebShell.Last.ui = null
         ctx.startActivity(
-            Intent(ctx, AccessActivity::class.java)
+            Intent().setClassName(ctx, "${ctx.packageName}.AccessActivity")
                 .setAction(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_LAUNCHER)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -114,7 +114,7 @@ class M4HomeTest {
     }
 
     private fun waitForHome(what: String) {
-        if (!waitUntil(40_000) { resumed().contains("MainActivity") }) {
+        if (!waitUntil(40_000) { resumed().let { it.contains("MainActivity") || it.contains(".AccessActivity") } }) {
             shot("no-home-$what")
             fail("Home did not open after $what (in front: ${resumed()})")
         }
@@ -177,7 +177,7 @@ class M4HomeTest {
 
     @Test
     fun test2_backClosesTheDrawerAndTheAppStaysResumed() {
-        if (!resumed().contains("MainActivity")) {
+        if (!resumed().let { it.contains("MainActivity") || it.contains(".AccessActivity") }) {
             launchApp()
             waitForHome("relaunch")
         }
@@ -196,14 +196,14 @@ class M4HomeTest {
         Thread.sleep(1_500)
         val front = resumed()
         Log.i(TAG, "after Back with the drawer open: drawer closed, in front: $front")
-        assertTrue("the app did not stay resumed after Back (in front: $front)", front.contains("MainActivity"))
+        assertTrue("the app did not stay resumed after Back (in front: $front)", (front.contains("MainActivity") || front.contains(".AccessActivity")))
         assertEquals("home", WebShell.Last.ui?.optString("screen"))
         Log.i(TAG, "PASS KEYCODE_BACK with the drawer open closes the drawer and the app stays resumed")
     }
 
     @Test
     fun test3_edgeSwipeOnHomeDoesNotOpenTheDrawer() {
-        if (!resumed().contains("MainActivity")) {
+        if (!resumed().let { it.contains("MainActivity") || it.contains(".AccessActivity") }) {
             launchApp()
             waitForHome("relaunch")
         }
@@ -224,14 +224,14 @@ class M4HomeTest {
         device.swipe(x, h / 2, (w * 0.7).toInt(), h / 2, 25)
         Thread.sleep(1_500)
         assertTrue("a swipe from the edge of Home opened the drawer (ui: ${WebShell.Last.ui})", !drawerOpen())
-        assertTrue("the app left the screen after a swipe on Home (${resumed()})", resumed().contains("MainActivity"))
+        assertTrue("the app left the screen after a swipe on Home (${resumed()})", resumed().let { it.contains("MainActivity") || it.contains(".AccessActivity") })
         shot("3-after-edge-swipe")
         Log.i(TAG, "PASS edge swipe on Home doesn't open the drawer")
     }
 
     @Test
     fun test4_screenshots() {
-        if (!resumed().contains("MainActivity")) {
+        if (!resumed().let { it.contains("MainActivity") || it.contains(".AccessActivity") }) {
             launchApp()
             waitForHome("relaunch")
         }
@@ -248,7 +248,7 @@ class M4HomeTest {
             // The first Back may only close the keyboard (the editor has focus), as anywhere on Android.
             if (!waitUntil(3_000) { WebShell.Last.ui?.optString("screen") == "home" }) device.pressBack()
             assertTrue("Back from the note did not return to Home (ui: ${WebShell.Last.ui})", waitUntil(5_000) { WebShell.Last.ui?.optString("screen") == "home" })
-            assertTrue("Back from the note left the app", resumed().contains("MainActivity"))
+            assertTrue("Back from the note left the app", resumed().let { it.contains("MainActivity") || it.contains(".AccessActivity") })
             Log.i(TAG, "PASS Back from a note returns to Home")
         }
         rotate(1)

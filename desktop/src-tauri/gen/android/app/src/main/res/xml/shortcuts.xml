@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Long-press the launcher icon (plan M9): New note and Search. Both go through
-     AccessActivity, so a phone with no notes folder yet still gets onboarding
-     first; MainActivity then acts on the action (cold or warm start). -->
+<!-- Long-press the launcher icon (plan M9): New note and Search. Both go to
+     AccessActivity, the launcher alias of MainActivity, which acts on the action
+     (cold or warm start); a phone with no notes folder yet gets onboarding first. -->
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
         android:shortcutId="new_note"

@@ -357,6 +357,16 @@ m4() {
     times+=("${ms:-none}")
   done
   echo "cold starts (ms from app start to the first row): ${times[*]}"
+  # The launcher icon opens the app's screen itself: no screen in between for
+  # Android to slide (Rohit's Pixel 7a, Dec 2026). The last cold start's log has
+  # exactly one activity start for the app.
+  local starts
+  starts=$(adb logcat -d | grep -E "START u0 .*cmp=$pkg/" | grep -vc "ShareActivity")
+  if [ "$starts" = 1 ]; then
+    pass "the launcher icon opens the app's screen directly, with no screen in between (1 activity start)"
+  else
+    fail "the launcher icon opens the app's screen directly" "$starts activity starts: $(adb logcat -d | grep -E "START u0 .*cmp=$pkg/" | grep -oE "cmp=[^ ]+" | tr '\n' ' ')"
+  fi
   local sorted median
   sorted=$(printf '%s\n' "${times[@]}" | grep -E '^[0-9]+$' | sort -n)
   median=$(echo "$sorted" | sed -n 3p)

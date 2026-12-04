@@ -28,22 +28,15 @@
         android:enableOnBackInvokedCallback="true"
         android:usesCleartextTraffic="${usesCleartextTraffic}">
 
-        <!-- The front door: checks folder access, then opens the app. -->
+        <!-- Onboarding: MainActivity opens it when there is no usable notes folder. -->
         <activity
-            android:name=".AccessActivity"
-            android:exported="true"
+            android:name=".OnboardActivity"
+            android:exported="false"
             android:label="@string/app_name"
-            android:theme="@style/Theme.shadow.Starting"
+            android:theme="@style/Theme.shadow"
             android:launchMode="singleTask"
             android:taskAffinity=""
-            android:excludeFromRecents="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-            <!-- Long-press the icon: New note, Search (plan M9). -->
-            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
-        </activity>
+            android:excludeFromRecents="true" />
 
         <!-- Android's Share menu (plan M7): a bottom sheet over the app that shared.
              It never opens MainActivity unless the person taps Open. -->
@@ -77,8 +70,25 @@
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
             android:launchMode="singleTask"
             android:label="@string/main_activity_title"
+            android:theme="@style/Theme.shadow.Starting"
             android:windowSoftInputMode="adjustResize"
             android:exported="false" />
+
+        <!-- The launcher icon opens the app's screen directly, with no screen in
+             between for Android to slide (Rohit's Pixel 7a, Dec 2026). Named like the
+             old front door so icons already on home screens keep working. -->
+        <activity-alias
+            android:name=".AccessActivity"
+            android:targetActivity=".MainActivity"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Long-press the icon: New note, Search (plan M9). -->
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
 
         <provider
           android:name="androidx.core.content.FileProvider"

@@ -14,6 +14,7 @@ import app.shadow.android.Multicast
 import app.shadow.android.SafNative
 import app.shadow.android.WebShell
 import androidx.webkit.WebViewCompat
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import androidx.webkit.WebViewFeature
@@ -110,13 +111,22 @@ class MainActivity : TauriActivity() {
     override val handleBackNavigation: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // The splash (plan M9): the icon on the app's own paper colour, light or dark.
+        // Android 12+ draws it from the launcher icon; the compat call there only held
+        // the first frame back (tablet cold start 1.6 s instead of 1.4 s), so it runs
+        // on Android 11 alone.
+        if (android.os.Build.VERSION.SDK_INT < 31) installSplashScreen()
+        // Another app can start the launcher alias: only our own screens may ask
+        // to open a note or pairing.
+        dropOutsideExtras(intent)
         // The cold-start check times Home's first row from here: the app's screen
         // starting (Rohit's call in M4).
         WebShell.Last.appStart = android.os.SystemClock.elapsedRealtime()
         // Started without folder access (from Recents, say): ask first.
         val ok = Storage.granted(this)
         if (!ok) {
-            startActivity(Intent(intent).setClass(this, AccessActivity::class.java))
+            startActivity(Intent(intent).setClass(this, OnboardActivity::class.java))
+            quietly()
         }
         Storage.setEnv(this)
         // The storage bridge for Rust, started here on the main thread (plan C2), and
@@ -149,8 +159,9 @@ class MainActivity : TauriActivity() {
         super.onResume()
         // The folder can go away while the app is in the background (plan C3).
         if (!isFinishing && FolderGrant.state(this) != FolderGrant.State.OK) {
-            startActivity(Intent(this, AccessActivity::class.java).putExtra(AccessActivity.LOST, true))
+            startActivity(Intent(this, OnboardActivity::class.java).putExtra(OnboardActivity.LOST, true))
             finish()
+            quietly()
         }
     }
 
@@ -179,6 +190,7 @@ class MainActivity : TauriActivity() {
     }
 
     override fun onNewIntent(intent: Intent) {
+        dropOutsideExtras(intent)
         super.onNewIntent(intent)
         setIntent(intent)
         take(intent)
@@ -246,6 +258,24 @@ class MainActivity : TauriActivity() {
         Log.i(TAG, "open $note (from the share sheet)")
         shares.add(JSONObject().put("open", note))
         web?.evaluateJavascript("window.dispatchEvent(new Event('shadow-share'))", null)
+    }
+
+    /** Intents through the exported launcher alias: no OPEN_NOTE or PAIR (see onCreate). */
+    private fun dropOutsideExtras(intent: Intent?) {
+        if (intent?.component?.className != "$packageName.AccessActivity") return
+        intent.removeExtra(OPEN_NOTE)
+        intent.removeExtra(PAIR)
+    }
+
+    /** No animation between this screen and onboarding. */
+    private fun quietly() {
+        if (android.os.Build.VERSION.SDK_INT >= 34) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+        } else {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+        }
     }
 
     companion object {
