@@ -1410,6 +1410,21 @@ audio.media-player { width: 420px; background: none; }
 .mobile .row:hover .changed-dot { display: inline-block; }
 .mobile .sidebar-head { padding-top: 16px; }
 .mobile .foot-row { padding: 10px 12px calc(12px + env(safe-area-inset-bottom)); }
+/* Android draws edge to edge: WebShell.kt sets the bars' and keyboard's sizes as
+   --inset-* variables, and the app stays inside them. The bars show the page's
+   panel colour. */
+html.android, html.android body { background: var(--panel); }
+html.android #root {
+  position: fixed;
+  top: var(--inset-top, 0px);
+  right: var(--inset-right, 0px);
+  bottom: max(var(--inset-bottom, 0px), var(--inset-ime, 0px));
+  left: var(--inset-left, 0px);
+  height: auto;
+  /* Dialogs and sheets (position: fixed) stay inside the insets too. */
+  contain: layout;
+}
+html.android .mobile .foot-row { padding-bottom: 12px; }
 .mobile .foot-row .icon-btn { width: 44px; height: 44px; }
 .mobile .editor-scroll { padding: 20px 18px 96px; }
 .mobile .title { font-size: 24px; }

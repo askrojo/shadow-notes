@@ -19,6 +19,7 @@
         android:label="@string/app_name"
         android:theme="@style/Theme.shadow"
         android:allowBackup="false"
+        android:enableOnBackInvokedCallback="true"
         android:usesCleartextTraffic="${usesCleartextTraffic}">
 
         <!-- The front door: checks folder access, and takes shares from other apps. -->
@@ -28,8 +29,7 @@
             android:label="@string/app_name"
             android:launchMode="singleTask"
             android:taskAffinity=""
-            android:excludeFromRecents="true"
-            android:noHistory="true">
+            android:excludeFromRecents="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

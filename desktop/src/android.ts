@@ -59,3 +59,39 @@ export function onBack(handler: () => boolean): () => void {
     if (w.__shadowBack === handler) delete w.__shadowBack;
   };
 }
+
+function post(message: object): void {
+  const b = isAndroid ? bridge() : null;
+  b?.postMessage(JSON.stringify(message));
+}
+
+/**
+ * Starts the phone's frame around the page (WebShell.kt in the shadow-android
+ * plugin). The app draws edge to edge; Android hands over the sizes of the status
+ * bar, navigation bar, cutout and keyboard as CSS variables on <html>
+ * (--inset-top, --inset-right, --inset-bottom, --inset-left, --inset-ime), and
+ * styles.css keeps the app inside them. The bar icons follow the page's theme.
+ */
+export function startShell(): void {
+  if (!isAndroid) return;
+  document.documentElement.classList.add('android');
+  // Insets set before this page loaded were lost with the old page: ask again.
+  post({ type: 'insets' });
+  barsFollowTheme();
+  const media = window.matchMedia('(prefers-color-scheme: dark)');
+  media.addEventListener('change', barsFollowTheme);
+  window.addEventListener('shadow-theme', barsFollowTheme);
+  new MutationObserver(barsFollowTheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+}
+
+/** Dark bar icons on a light page, light ones on a dark page. */
+function barsFollowTheme(): void {
+  const set = document.documentElement.getAttribute('data-theme');
+  if (set === 'light' || set === 'dark') post({ type: 'bars', dark: set === 'dark' });
+  else post({ type: 'bars', dark: window.matchMedia('(prefers-color-scheme: dark)').matches });
+}
+
+/** A small buzz: a tick (selection), confirm, reject, or a long press. */
+export function haptic(kind: 'tick' | 'confirm' | 'reject' | 'long' = 'tick'): void {
+  post({ type: 'haptic', kind });
+}

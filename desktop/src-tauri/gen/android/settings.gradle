@@ -1,3 +1,4 @@
 include ':app'
+include ':shadow-android'
 
 apply from: 'tauri.settings.gradle'

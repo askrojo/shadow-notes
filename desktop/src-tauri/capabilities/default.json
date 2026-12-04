@@ -3,7 +3,8 @@
   "identifier": "default",
   "description": "Permissions for the main window. Links may only be opened if they are web or mail links; nothing else from the opener plugin is allowed.",
   "windows": [
-    "main"
+    "main",
+    "main-*"
   ],
   "permissions": [
     "core:default",

@@ -543,9 +543,42 @@ pub fn run() {
             hide_to_tray,
             save_share
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running shadow notes");
+        .build(tauri::generate_context!())
+        .expect("error while running shadow notes")
+        .run(on_run_event);
 }
+
+/// On Android the app's screen is an activity, and Android may close it (the
+/// folder went away, the system needs memory, a test finishes it) while the
+/// process lives on. Tauri would then exit the whole process, which also kills
+/// whatever screen comes next (the folder access screen). Instead the app keeps
+/// running and gives the next activity a new window.
+#[allow(unused_variables)]
+fn on_run_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
+    #[cfg(target_os = "android")]
+    match event {
+        tauri::RunEvent::ExitRequested { code: None, api, .. } => {
+            eprintln!("shadow notes: the last activity closed; the app keeps running");
+            api.prevent_exit();
+        }
+        tauri::RunEvent::ActivityRequested { activity_id, activity_name } => {
+            eprintln!("shadow notes: new window for activity {activity_id} ({activity_name})");
+            let label = format!("main-{activity_id}");
+            if let Err(e) = tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::default())
+                .activity_id(activity_id)
+                .build()
+            {
+                eprintln!("shadow notes: no window for the new activity: {e}");
+            }
+        }
+        _ => {}
+    }
+}
+
+// The JNI functions of app.shadow.android.SafNative live in this crate; naming it
+// keeps them in the library Android loads (libshadow_lib.so).
+#[cfg(target_os = "android")]
+pub use shadow_android;
 
 /// Android's background sync (see SyncWorker.kt): one sync with every paired
 /// device it can reach. Returns how many it reached, or -1 if sync couldn't run.
