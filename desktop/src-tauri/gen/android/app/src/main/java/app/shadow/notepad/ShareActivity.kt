@@ -33,7 +33,9 @@ import java.util.TimeZone
  * the app's main screen. Text, links, pictures and videos (SEND and SEND_MULTIPLE)
  * go into Inbox; files are copied into Attachments/YYYY-MM/ (Rohit's call in M5)
  * on a worker thread, streaming, so a 200 MB video doesn't hold up the screen.
- * Nothing is fetched from the web.
+ * When the sharing app gives no title (Chrome's highlight shares don't), the page
+ * is fetched once for its own title (Rohit's call, Dec 2026); offline or blocked,
+ * the note is named after the first words instead. Nothing else is fetched.
  *
  * States: saving (with how far a big copy is), saved (Undo and Open, and a bar
  * that runs down before the sheet closes itself), and two errors: no usable notes
@@ -139,7 +141,8 @@ class ShareActivity : ComponentActivity() {
             }
             if (text.isBlank() && files.length() == 0) throw IllegalStateException(skipped.firstOrNull() ?: getString(R.string.share_nothing))
             val offset = TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000
-            val req = JSONObject().put("text", text).put("subject", subject).put("offset", offset).put("files", files)
+            val html = if (wantsTitle(subject)) pageHead(pageUrl(text)) else ""
+            val req = JSONObject().put("text", text).put("subject", subject).put("html", html).put("offset", offset).put("files", files)
             val res = JSONObject(SafNative.shareSave(tree, req.toString()))
             if (res.has("error")) throw IllegalStateException(res.getString("error"))
             val ms = SystemClock.elapsedRealtime() - started
@@ -161,6 +164,66 @@ class ShareActivity : ComponentActivity() {
                 busy = false
                 if (!isFinishing) showFailed(e.message ?: e.toString())
             }
+        }
+    }
+
+    /** The sharing app gave no title of its own: none, only a link, or Chrome's "Including link: ...". */
+    private fun wantsTitle(subject: String): Boolean {
+        val s = subject.trim().lowercase()
+        return s.isEmpty() || s.startsWith("http://") || s.startsWith("https://") || s.startsWith("including link")
+    }
+
+    /** The shared page: the link at the end of the text, else Chrome's "Including link:" one. */
+    private fun pageUrl(text: String): String {
+        val links = Regex("https?://\\S+").findAll(text).map { it.value }.toList()
+        val trimmed = text.trimEnd()
+        val last = links.lastOrNull { trimmed.endsWith(it) }
+        val lead = if (text.trimStart().lowercase().startsWith("including link:")) links.firstOrNull() else null
+        return (last ?: lead ?: "").substringBefore("#")
+    }
+
+    /**
+     * The start of the page's HTML, for its title: one GET, at most 4 s and 512 KB,
+     * HTML only. Empty when offline, blocked, or anything else goes wrong.
+     */
+    private fun pageHead(url: String): String {
+        if (!url.startsWith("https://") && !url.startsWith("http://")) return ""
+        val started = SystemClock.elapsedRealtime()
+        var conn: java.net.HttpURLConnection? = null
+        return try {
+            conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = 2500
+                readTimeout = 2500
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android ${Build.VERSION.RELEASE}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome Mobile Safari/537.36")
+                setRequestProperty("Accept", "text/html")
+            }
+            val type = conn.contentType ?: ""
+            if (conn.responseCode !in 200..299 || !type.contains("html", ignoreCase = true)) {
+                Log.i(TAG, "page title: ${conn.responseCode} $type, not used")
+                return ""
+            }
+            val charset = Regex("charset=([\\w-]+)", RegexOption.IGNORE_CASE).find(type)?.groupValues?.get(1)
+            val buf = java.io.ByteArrayOutputStream()
+            conn.inputStream.use { inp ->
+                val chunk = ByteArray(16 * 1024)
+                while (buf.size() < 512 * 1024 && SystemClock.elapsedRealtime() - started < 4000) {
+                    val r = inp.read(chunk)
+                    if (r < 0) break
+                    buf.write(chunk, 0, r)
+                    // The title is in <head>; stop once it's over.
+                    if (buf.size() > 4096 && buf.toString("ISO-8859-1").contains("</head>", ignoreCase = true)) break
+                }
+            }
+            val cs = try { charset?.let { charset(it) } ?: Charsets.UTF_8 } catch (e: Exception) { Charsets.UTF_8 }
+            val html = String(buf.toByteArray(), cs)
+            Log.i(TAG, "page title: fetched ${buf.size()} bytes in ${SystemClock.elapsedRealtime() - started} ms")
+            html
+        } catch (e: Exception) {
+            Log.i(TAG, "page title: not fetched (${e.javaClass.simpleName}), using the words")
+            ""
+        } finally {
+            conn?.disconnect()
         }
     }
 
