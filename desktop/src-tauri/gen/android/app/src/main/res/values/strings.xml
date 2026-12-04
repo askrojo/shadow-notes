@@ -2,6 +2,10 @@
     <string name="app_name">shadow notes</string>
     <string name="main_activity_title">shadow notes</string>
     <string name="share_label">Save to shadow notes</string>
+    <!-- Launcher shortcuts (plan M9) -->
+    <string name="shortcut_new">New note</string>
+    <string name="shortcut_search">Search</string>
+    <string name="shortcut_search_long">Search notes</string>
 
     <!-- Onboarding, 1 · Welcome -->
     <string name="welcome_tagline">Your notes, as plain files on your phone.\nNo account. No cloud.</string>

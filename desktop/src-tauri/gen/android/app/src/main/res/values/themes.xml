@@ -9,4 +9,14 @@
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
     </style>
+
+    <!-- The splash (plan M9, SplashScreen compat) on Android 11: the launcher icon on
+         the app's paper colour, white by day and dark at night, then the app's theme.
+         Android 12+ uses values-v31. -->
+    <style name="Theme.shadow.Starting" parent="Theme.SplashScreen.IconBackground">
+        <item name="windowSplashScreenBackground">@color/paper</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="windowSplashScreenIconBackgroundColor">@color/icon_tile</item>
+        <item name="postSplashScreenTheme">@style/Theme.shadow</item>
+    </style>
 </resources>

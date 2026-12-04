@@ -68,9 +68,14 @@ export default function PhoneSearch({
     };
   }, [q]);
 
-  // The keyboard comes up with the field (a returning search keeps its words).
+  // The keyboard comes up with the field (a returning search keeps its words). Without
+  // scrolling: Android 11's WebView scrolled the whole page up under the status bar when
+  // search opened during start-up (the launcher's Search shortcut, plan M9).
   useEffect(() => {
-    const t = window.setTimeout(() => input.current?.focus(), 50);
+    const t = window.setTimeout(() => {
+      input.current?.focus({ preventScroll: true });
+      if (window.scrollY) window.scrollTo(0, 0);
+    }, 50);
     return () => window.clearTimeout(t);
   }, []);
 

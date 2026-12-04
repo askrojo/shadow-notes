@@ -175,7 +175,24 @@ class MainActivity : TauriActivity() {
      * the page asks (android.ts onShare).
      */
     private fun take(intent: Intent?) {
-        val note = intent?.getStringExtra(OPEN_NOTE)?.takeIf { it.isNotEmpty() } ?: return
+        if (intent == null) return
+        // The launcher's shortcuts (plan M9, res/xml/shortcuts.xml): New note or
+        // Search, from a cold or a warm start. Not again when Recents brings back a
+        // task a shortcut started: that isn't the person asking for another note.
+        val action = when (intent.action) {
+            ACTION_NEW_NOTE -> "new"
+            ACTION_SEARCH -> "search"
+            else -> null
+        }
+        if (action != null) {
+            intent.action = Intent.ACTION_MAIN
+            if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return
+            Log.i(TAG, "shortcut: $action")
+            shares.add(JSONObject().put("action", action))
+            web?.evaluateJavascript("window.dispatchEvent(new Event('shadow-share'))", null)
+            return
+        }
+        val note = intent.getStringExtra(OPEN_NOTE)?.takeIf { it.isNotEmpty() } ?: return
         intent.removeExtra(OPEN_NOTE)
         Log.i(TAG, "open $note (from the share sheet)")
         shares.add(JSONObject().put("open", note))
@@ -187,6 +204,9 @@ class MainActivity : TauriActivity() {
         const val PAIR = "app.shadow.notepad.PAIR"
         /** Extra from the share sheet's Open: the note to show (its path in the notes folder). */
         const val OPEN_NOTE = "app.shadow.notepad.OPEN_NOTE"
+        /** The launcher shortcuts' actions (res/xml/shortcuts.xml). */
+        const val ACTION_NEW_NOTE = "app.shadow.notepad.NEW_NOTE"
+        const val ACTION_SEARCH = "app.shadow.notepad.SEARCH"
         private const val TAG = "shadow-settings"
     }
 }

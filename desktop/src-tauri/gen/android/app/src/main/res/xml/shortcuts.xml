@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long-press the launcher icon (plan M9): New note and Search. Both go through
+     AccessActivity, so a phone with no notes folder yet still gets onboarding
+     first; MainActivity then acts on the action (cold or warm start). -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="new_note"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_new"
+        android:shortcutShortLabel="@string/shortcut_new"
+        android:shortcutLongLabel="@string/shortcut_new">
+        <intent
+            android:action="app.shadow.notepad.NEW_NOTE"
+            android:targetPackage="app.shadow.notepad"
+            android:targetClass="app.shadow.notepad.AccessActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="search"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_search"
+        android:shortcutShortLabel="@string/shortcut_search"
+        android:shortcutLongLabel="@string/shortcut_search_long">
+        <intent
+            android:action="app.shadow.notepad.SEARCH"
+            android:targetPackage="app.shadow.notepad"
+            android:targetClass="app.shadow.notepad.AccessActivity" />
+    </shortcut>
+</shortcuts>

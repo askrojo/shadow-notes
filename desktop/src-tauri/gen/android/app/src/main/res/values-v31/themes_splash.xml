@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12 and later draw the splash themselves, from the launcher icon (the
+         adaptive icon, plan M9) on the window background (paper: white by day, dark
+         at night). The compat splash theme on top of that cost the tablet about 0.2 s
+         of cold start (M4's 1.5 s check), so here the splash theme is the app's own,
+         and the compat library only hands over to it. -->
+    <style name="Theme.shadow.Starting" parent="Theme.shadow">
+        <item name="postSplashScreenTheme">@style/Theme.shadow</item>
+    </style>
+</resources>
