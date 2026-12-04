@@ -10,6 +10,7 @@
 
 pub mod names;
 pub mod notes;
+pub mod starter;
 pub mod storage;
 pub mod time;
 pub mod trash;

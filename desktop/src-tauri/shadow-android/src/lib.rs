@@ -18,6 +18,8 @@ pub mod bridge;
 #[cfg(target_os = "android")]
 pub mod contract;
 #[cfg(target_os = "android")]
+pub mod onboard;
+#[cfg(target_os = "android")]
 pub mod saf;
 
 /// Splits a tree-relative path for the bridge; shared with tests on the computer.

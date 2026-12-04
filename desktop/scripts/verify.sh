@@ -137,26 +137,65 @@ m1() {
   fi
 }
 
+android="$desk/src-tauri/gen/android"
+label="${VERIFY_DEVICE:-phone}"
+built=""
+
+# The debug build for the device on adb, once per run (M2 and M3 share it): Tauri's
+# CLI builds the Rust library (with the page inside) and generates the Gradle glue.
+# Gradle reuses that library afterwards (-x rustBuild…: run alone, Gradle can't
+# start Tauri's CLI build of it).
+debug_build() {
+  local abi; abi=$(adb shell getprop ro.product.cpu.abi | tr -d '\r')
+  local target=x86_64; [ "$abi" = "arm64-v8a" ] && target=aarch64
+  adb shell getprop ro.build.version.sdk | tr -d '\r' | sed 's/^/API level: /'
+  if [ -n "$built" ]; then
+    pass "debug build for the $abi emulator (built earlier in this run, for $built)"
+    return 0
+  fi
+  if run android-debug-build bash -c "cd '$desk' && npm run tauri android build -- --debug --apk --target $target"; then
+    built="$M"
+    pass "debug build for the $abi emulator (npm run tauri android build -- --debug --apk --target $target)"
+  else
+    fail "debug build for the emulator" "see android-debug-build.log"; return 1
+  fi
+}
+
+# connected_test <test class> <log tag>: a fresh install of the app and its tests,
+# then that test class through ./gradlew :app:connectedDebugAndroidTest, with the
+# device's name for the screenshots. Leaves test-results/, logcat.txt and
+# device-test.log (the lines the test logged under <tag>) in out/<M>/.
+connected_test() {
+  local class="$1" tag="$2" ok=0
+  # A fresh install (M0 leaves the release-signed app, which the debug one can't replace).
+  adb uninstall "$pkg" > /dev/null 2>&1
+  adb uninstall "$pkg.test" > /dev/null 2>&1
+  adb logcat -c
+  if run connected-test bash -c "cd '$android' && ./gradlew :app:connectedDebugAndroidTest -x rustBuildUniversalDebug -Pandroid.testInstrumentationRunnerArguments.device=$label -Pandroid.testInstrumentationRunnerArguments.class=$pkg.$class"; then
+    pass "./gradlew :app:connectedDebugAndroidTest ($class)"
+  else
+    fail "./gradlew :app:connectedDebugAndroidTest ($class)" "see connected-test.log and test-results/"; ok=1
+  fi
+  rm -rf "$out/test-results"; mkdir -p "$out/test-results"
+  find "$android/app/build/outputs/androidTest-results" -name '*.xml' -exec cp {} "$out/test-results/" \; 2>/dev/null
+  adb logcat -d > "$out/logcat.txt"
+  # Why a test failed, readable in the job log: JUnit's messages, crashes, Rust panics.
+  for x in "$out"/test-results/*.xml; do
+    [ -f "$x" ] && grep -A12 "<failure" "$x" | head -n 60
+  done
+  grep -E "Console|Uncaught" "$out/logcat.txt" | head -n 30
+  grep -E "FATAL EXCEPTION|AndroidRuntime|panicked|RustStdoutStderr|UnsatisfiedLink|Fatal signal|TestRunner: failed" -A3 "$out/logcat.txt" | head -n 80
+  grep -E " ($tag|shadow-shell|shadow-onboard)" "$out/logcat.txt" | sed -E "s/^.*($tag|shadow-shell|shadow-onboard)[^:]*: /  /" | tee "$out/device-test.log"
+  return $ok
+}
+
 m2() {
-  local android="$desk/src-tauri/gen/android"
-  local label="${VERIFY_DEVICE:-phone}"
   echo "Device: $label"
   if [ -z "${ANDROID_HOME:-}" ] || [ -z "${NDK_HOME:-}" ] || ! device; then
     skip "M2 device checks" "needs the Android SDK, NDK and a device on adb"
     return
   fi
-  local abi; abi=$(adb shell getprop ro.product.cpu.abi | tr -d '\r')
-  local target=x86_64; [ "$abi" = "arm64-v8a" ] && target=aarch64
-  adb shell getprop ro.build.version.sdk | tr -d '\r' | sed 's/^/API level: /'
-
-  # The debug build for this device: Tauri's CLI builds the Rust library (with the
-  # page inside) and generates the Gradle glue. Gradle reuses that library below
-  # (-x rustBuild…: run alone, Gradle can't start Tauri's CLI build of it).
-  if run android-debug-build bash -c "cd '$desk' && npm run tauri android build -- --debug --apk --target $target"; then
-    pass "debug build for the $abi emulator (npm run tauri android build -- --debug --apk --target $target)"
-  else
-    fail "debug build for the emulator" "see android-debug-build.log"; return
-  fi
+  debug_build || return
 
   # 1. Lint, the release variant.
   if run lint-release bash -c "cd '$android' && ./gradlew :app:lintRelease -x rustBuildUniversalRelease"; then
@@ -168,25 +207,7 @@ m2() {
 
   # 2. The instrumented tests: the picker (UiAutomator), the contract suite through
   # JNI on the granted folder, and the insets with screenshots.
-  # A fresh install (M0 leaves the release-signed app, which the debug one can't replace).
-  adb uninstall "$pkg" > /dev/null 2>&1
-  adb uninstall "$pkg.test" > /dev/null 2>&1
-  adb logcat -c
-  if run connected-test bash -c "cd '$android' && ./gradlew :app:connectedDebugAndroidTest -x rustBuildUniversalDebug -Pandroid.testInstrumentationRunnerArguments.device=$label"; then
-    pass "./gradlew :app:connectedDebugAndroidTest"
-  else
-    fail "./gradlew :app:connectedDebugAndroidTest" "see connected-test.log and test-results/"
-  fi
-  mkdir -p "$out/test-results"
-  find "$android/app/build/outputs/androidTest-results" -name '*.xml' -exec cp {} "$out/test-results/" \; 2>/dev/null
-  adb logcat -d > "$out/logcat.txt"
-  # Why a test failed, readable in the job log: JUnit's messages, crashes, Rust panics.
-  for x in "$out"/test-results/*.xml; do
-    [ -f "$x" ] && grep -A12 "<failure" "$x" | head -n 60
-  done
-  grep -E "Console|Uncaught" "$out/logcat.txt" | head -n 30
-  grep -E "FATAL EXCEPTION|AndroidRuntime|panicked|RustStdoutStderr|UnsatisfiedLink|Fatal signal|TestRunner: failed" -A3 "$out/logcat.txt" | head -n 80
-  grep -E " (shadow-m2|shadow-shell)" "$out/logcat.txt" | sed -E 's/^.*(shadow-m2|shadow-shell)[^:]*: /  /' | tee "$out/device-test.log"
+  connected_test M2DeviceTest shadow-m2
   # The test's own lines, as checks.
   if grep -q "PASS picker" "$out/device-test.log"; then pass "  UiAutomator: Choose folder, create Shadow, Use this folder, Allow: lasting read+write grant"
   else fail "  UiAutomator picker test" "see connected-test.log"; fi
@@ -219,6 +240,45 @@ m2() {
   done
 }
 
+m3() {
+  # The starter note's rule, on the computer: only an empty folder gets one.
+  if run cargo-test-starter bash -c "cd '$desk/src-tauri' && cargo test -p shadow-core starter::"; then
+    pass "cargo test -p shadow-core starter:: (an empty folder gets the starter note; a folder with notes, or a second pick, gets nothing)"
+  else
+    fail "cargo test -p shadow-core starter::" "see cargo-test-starter.log"
+  fi
+
+  echo "Device: $label"
+  if [ -z "${ANDROID_HOME:-}" ] || [ -z "${NDK_HOME:-}" ] || ! device; then
+    skip "M3 device checks" "needs the Android SDK, NDK and a device on adb"
+    return
+  fi
+  debug_build || return
+
+  # The folders the test expects: no Documents/Shadow (so the picker makes an empty
+  # one), and Documents/Existing holding one note.
+  adb shell "rm -rf /sdcard/Documents/Shadow /sdcard/Documents/Existing && mkdir -p /sdcard/Documents/Existing && echo '# Groceries' > /sdcard/Documents/Existing/Groceries.md"
+  connected_test M3OnboardingTest shadow-m3
+
+  # The test's own lines, as checks.
+  check() { if grep -q "PASS $1" "$out/device-test.log"; then pass "  $2"; else fail "  $2" "see device-test.log and test-results/"; fi; }
+  check "fresh install" "instrumented: fresh install → Welcome → Folder access → picker (make Documents/Shadow, Use this folder, Allow) → Home"
+  check "cancelled pick" "instrumented: a cancelled pick says \"shadow notes needs a folder to keep your notes in\" and grants nothing"
+  check "starter note" "instrumented: the empty folder gets the starter note (Welcome to shadow notes.md)"
+  check "revoked grant" "instrumented: grant released (releasePersistableUriPermission, from the debug-only test) → relaunch → Folder access saying the folder moved or access was removed"
+  check "folder with notes" "instrumented: picking Documents/Existing (already holds Groceries.md) adds no starter note"
+
+  adb shell ls -R /sdcard/Documents/Shadow /sdcard/Documents/Existing > "$out/ls-folders.log" 2>&1
+  cat "$out/ls-folders.log"
+
+  adb pull /data/local/tmp/shadow-m3/. "$out/" > /dev/null 2>&1
+  for shot in 1-welcome 1-welcome-landscape 1-welcome-dark 2-folder-access 2-folder-access-landscape 2-cancelled 4-home 5-access-lost 7-home-existing; do
+    f="$out/$label-$shot.png"
+    if [ -s "$f" ] && [ "$(stat -c %s "$f")" -gt 10000 ]; then pass "screenshot: $label $shot"
+    else fail "screenshot: $label $shot" "not captured"; fi
+  done
+}
+
 finish() {
   echo >> "$results"
   echo "$M: $passed passed, $failed failed, $skipped skipped" | tee -a "$results"
@@ -231,6 +291,7 @@ for M in "$@"; do
     M0) begin M0; m0 ;;
     M1) begin M1; m1 ;;
     M2) begin M2; m2 ;;
+    M3) begin M3; m3 ;;
     *) echo "No checks written for $M yet."; exit 2 ;;
   esac
   finish || status=1

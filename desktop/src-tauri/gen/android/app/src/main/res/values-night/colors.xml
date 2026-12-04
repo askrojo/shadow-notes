@@ -2,4 +2,9 @@
 <resources>
     <color name="paper">#FF1C1C1C</color>
     <color name="ink">#FFE8E8E4</color>
+    <color name="muted">#FF9A9A95</color>
+    <color name="tile">#FF2A2A28</color>
+    <color name="logo_tile">#FF2E2E2C</color>
+    <color name="dot">#FF45453F</color>
+    <color name="banner">#FF3A2422</color>
 </resources>

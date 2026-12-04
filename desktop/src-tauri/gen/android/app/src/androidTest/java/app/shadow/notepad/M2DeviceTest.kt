@@ -95,7 +95,14 @@ class M2DeviceTest {
         FolderGrant.release(ctx)
 
         launchApp()
-        waitFor("Choose folder", text("choose folder")).click()
+        // From M3 a fresh start shows Welcome first.
+        val first = waitFor("Get started or Choose folder", text("get started"), text("choose folder( again)?"))
+        if (first.text.equals("Get started", ignoreCase = true)) {
+            first.click()
+            waitFor("Choose folder", text("choose folder( again)?")).click()
+        } else {
+            first.click()
+        }
 
         // The picker, opened at Documents. Make the Shadow folder there.
         val docsui = By.pkg(Pattern.compile(".*documentsui.*"))

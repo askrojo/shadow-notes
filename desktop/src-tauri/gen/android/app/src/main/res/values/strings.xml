@@ -2,10 +2,25 @@
     <string name="app_name">shadow notes</string>
     <string name="main_activity_title">shadow notes</string>
     <string name="share_label">Save to shadow notes</string>
-    <string name="access_title">One folder for your notes</string>
-    <string name="access_text">shadow notes keeps every note as a plain Markdown file in a folder you choose, so you own them and other apps can open them too. Nothing is uploaded anywhere.</string>
-    <string name="access_how">Tap Choose folder. The picker opens in Documents: make a folder called Shadow there (or pick any folder you like), open it, then tap Use this folder and Allow. Android doesn\'t let apps use the top of the phone\'s storage or the Download folder itself.</string>
+
+    <!-- Onboarding, 1 · Welcome -->
+    <string name="welcome_tagline">Your notes, as plain files on your phone.\nNo account. No cloud.</string>
+    <string name="welcome_start">Get started</string>
+    <string name="welcome_computer">I use shadow notes on my computer</string>
+    <string name="welcome_dots">Step %1$d of %2$d</string>
+
+    <!-- Onboarding, 2 · Folder access (the folder picker) -->
+    <string name="access_title">Choose your notes folder</string>
+    <string name="access_text">Pick Documents, create a folder called Shadow, then tap Use this folder and Allow.</string>
+    <string name="access_text_computer">Pick Documents, create a folder called Shadow, then tap Use this folder and Allow. Next, you\'ll pair your computer.</string>
+    <string name="access_files">Real files, yours to keep</string>
+    <string name="access_files_more">Open them with any app, back them up anywhere.</string>
+    <string name="access_only">Access to this folder only</string>
+    <string name="access_only_more">Nothing leaves your phone unless you sync.</string>
     <string name="access_button">Choose folder</string>
+    <string name="access_opening">Opening…</string>
+    <string name="access_note">Android\'s folder picker opens. It can\'t use the top of your storage or the Download folder itself.</string>
     <string name="access_cancelled">shadow notes needs a folder to keep your notes in.</string>
     <string name="access_lost">Your notes folder moved or access was removed.</string>
+    <string name="access_lost_button">Choose folder again</string>
 </resources>
