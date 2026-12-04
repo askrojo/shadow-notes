@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The launcher icon (plan M9): the red mark on the dark tile, any mask shape,
+<!-- The launcher icon (plan M9): the red mark on a white tile, any mask shape,
      and a monochrome layer for themed icons. ic_launcher and ic_launcher_round are
      the same adaptive icon. -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
