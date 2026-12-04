@@ -342,13 +342,15 @@ class M9ShortcutTest {
      * first, then a finger held for about a second and a half.
      */
     private fun openMenu(o: UiObject2) {
-        val c = o.visibleCenter
-        o.longClick()
-        if (device.wait(Until.hasObject(By.text("New note")), 3_000)) return
-        Log.i(TAG, "  long click showed no menu; holding longer")
-        device.pressBack()
-        Thread.sleep(800)
-        device.swipe(c.x, c.y, c.x + 1, c.y + 1, 300)
+        var icon = o
+        for (attempt in 1..3) {
+            icon.longClick()
+            if (device.wait(Until.hasObject(By.text("New note")), 3_000)) return
+            // The tablet's floating app list sometimes takes a long press as the start of
+            // a drag and closes: open the list again and press once more.
+            Log.i(TAG, "  long press $attempt showed no menu; again")
+            icon = findInAppList()
+        }
     }
 
     /**
