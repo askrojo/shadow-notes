@@ -154,6 +154,12 @@ class MainActivity : TauriActivity() {
         }
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Back from the photo picker or another app: the keyboard may have gone.
+        if (hasFocus) shell.refreshInsets()
+    }
+
     override fun onPause() {
         // The open note saves now (plan M5): Android may close this screen, or the
         // whole app, any time after this without another word.

@@ -103,7 +103,11 @@ test('discard empty notes: a new note left with nothing in it is removed', async
   await openHome(page);
   const before = await files(page);
   await page.getByRole('button', { name: 'New note' }).click();
-  await expect(page.locator('.ph-editor .title')).toHaveValue('Untitled');
+  // The title starts empty with the note's name as its placeholder: no selection
+  // to show Android's handles and Cut/Copy/Paste bar.
+  await expect(page.locator('.ph-editor .title')).toHaveValue('');
+  await expect(page.locator('.ph-editor .title')).toHaveAttribute('placeholder', 'Untitled');
+  await expect(page.locator('.ph-editor .title')).toBeFocused();
   await expect.poll(() => files(page)).toContain('Untitled.md');
   await leaveNote(page);
   await expect.poll(() => files(page)).toEqual(before);
@@ -118,10 +122,10 @@ test('discard empty notes: a new note left with nothing in it is removed', async
 test('rename after 3 s: a new title renames exactly one file, once', async ({ page }) => {
   await openHome(page);
   await page.getByRole('button', { name: 'New note' }).click();
-  await expect(page.locator('.ph-editor .title')).toHaveValue('Untitled');
+  await expect(page.locator('.ph-editor .title')).toHaveValue('');
   await expect.poll(() => files(page)).toContain('Untitled.md');
   const before = await files(page);
-  // The title is selected: typing replaces it. Never a rename per keystroke.
+  // The cursor is in the empty title: typing names the note. Never a rename per keystroke.
   await page.keyboard.type('Trip plan', { delay: 60 });
   await page.waitForTimeout(1500);
   expect(diff(before, await files(page))).toEqual({ gone: [], added: [] });
@@ -212,4 +216,21 @@ test('rotation: turning between one pane and two keeps the note, its cursor and 
   await page.keyboard.type(' kept');
   await expect(page.locator('.ph-editor .tiptap')).toContainText('mid-edit kept');
   await shots(page, 'rotated');
+});
+
+test('opening a note: no keyboard and no cursor until a tap; leaving a new title empty keeps the name', async ({ page }) => {
+  await openHome(page);
+  await row(page, 'Ideas/Book ideas.md').click();
+  await expect(page.locator('.ph-editor .tiptap')).toBeVisible();
+  await page.waitForTimeout(300);
+  // Nothing in the note has focus, so Android would not raise the keyboard.
+  expect(await page.evaluate(() => !!document.activeElement?.closest('.ph-editor'))).toBe(false);
+  await page.locator('.ph-editor .tiptap').click();
+  expect(await page.evaluate(() => !!document.activeElement?.closest('.ph-editor .tiptap'))).toBe(true);
+  await leaveNote(page);
+  // A new note's empty title, left alone, shows its name again once the cursor leaves it.
+  await page.getByRole('button', { name: 'New note' }).click();
+  await expect(page.locator('.ph-editor .title')).toBeFocused();
+  await page.locator('.ph-editor .tiptap').click();
+  await expect(page.locator('.ph-editor .title')).toHaveValue('Untitled');
 });

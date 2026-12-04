@@ -1434,6 +1434,7 @@ html.android .mobile .foot-row { padding-bottom: 12px; }
 .mobile .foot-row .icon-btn { width: 44px; height: 44px; }
 .mobile .editor-scroll { padding: 20px 18px 96px; }
 .mobile .title { font-size: 24px; }
+.mobile .title::placeholder { color: var(--muted); opacity: 0.75; }
 .mobile .body .tiptap { font-size: 17px; line-height: 1.7; }
 /* The formatting bar sits at the bottom, just above the keyboard, and scrolls sideways. */
 .mobile .editor .toolbar {
