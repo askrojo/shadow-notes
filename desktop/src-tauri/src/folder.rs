@@ -151,16 +151,33 @@ impl Later {
         F: FnOnce() -> std::result::Result<std::sync::Arc<dyn Folder>, String> + Send + 'static,
     {
         let later = std::sync::Arc::new(Later { cell: std::sync::Mutex::new(None), ready: std::sync::Condvar::new() });
-        let me = later.clone();
+        later.start(open);
+        later
+    }
+
+    /// Opens another folder in place of this one (Settings › Change folder on the
+    /// phone): calls from now on wait for it, then go to it.
+    pub fn reopen<F>(self: &std::sync::Arc<Self>, open: F)
+    where
+        F: FnOnce() -> std::result::Result<std::sync::Arc<dyn Folder>, String> + Send + 'static,
+    {
+        *self.cell.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        self.start(open);
+    }
+
+    fn start<F>(self: &std::sync::Arc<Self>, open: F)
+    where
+        F: FnOnce() -> std::result::Result<std::sync::Arc<dyn Folder>, String> + Send + 'static,
+    {
+        let me = self.clone();
         let spawned = std::thread::Builder::new().name("shadow-open".into()).spawn(move || {
             let opened = open();
             *me.cell.lock().unwrap_or_else(|e| e.into_inner()) = Some(opened);
             me.ready.notify_all();
         });
         if let Err(e) = spawned {
-            *later.cell.lock().unwrap_or_else(|e| e.into_inner()) = Some(Err(format!("could not open the notes folder: {e}")));
+            *self.cell.lock().unwrap_or_else(|e| e.into_inner()) = Some(Err(format!("could not open the notes folder: {e}")));
         }
-        later
     }
 
     fn get(&self) -> std::result::Result<std::sync::Arc<dyn Folder>, String> {
@@ -257,5 +274,14 @@ mod later_tests {
         assert!(p.ends_with(".md"));
         let failed = Later::open(|| Err("no folder".to_string()));
         assert_eq!(failed.home().unwrap_err(), "no folder");
+        // Another folder in its place: calls go to the new one.
+        let other = tempfile::tempdir().unwrap();
+        let root2 = other.path().to_path_buf();
+        later.reopen(move || {
+            let s = Arc::new(shadow_core::storage::fs::FsStorage::new(&root2).map_err(|e| e.to_string())?);
+            Ok(Arc::new(crate::store::StoreFolder::open(s, "other".into(), None, Box::new(|| {}))?) as Arc<dyn Folder>)
+        });
+        assert_eq!(later.info(), "other");
+        assert!(later.home().unwrap().notes.is_empty());
     }
 }

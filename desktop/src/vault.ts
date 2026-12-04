@@ -5,6 +5,7 @@
 import { invoke, convertFileSrc } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { isAndroid } from './platform';
+import { pickFolder, type FolderPick } from './android';
 
 export type Entry = {
   name: string;
@@ -13,7 +14,8 @@ export type Entry = {
   children?: Entry[];
 };
 
-export type Hit = { path: string; title: string; snippet: string };
+/** A search match. `modified` (ms since 1970) where the search knows it (the phone app). */
+export type Hit = { path: string; title: string; snippet: string; modified?: number };
 export type Trashed = { id: string; original: string; kind: 'folder' | 'note'; deletedAt: number };
 
 /** The result of a save. `conflict` means the file changed on disk since it was read, so nothing was written. */
@@ -103,6 +105,11 @@ export interface Vault {
   emptyTrash(): Promise<void>;
   /** Removes a note with nothing written in it, or an empty folder. False if it was kept. */
   discard(path: string): Promise<boolean>;
+  /**
+   * The phone's Settings › Change folder: Android's folder picker, then the app
+   * starts again on the new folder (so 'changed' may never come back there).
+   */
+  changeFolder(): Promise<FolderPick>;
   /** Asks GitHub whether a newer version has been released. */
   checkUpdate(): Promise<Update>;
   /** Downloads and starts the installer from `url`; the app closes and reopens upgraded. */
@@ -164,6 +171,7 @@ const tauriVault: Vault = {
   deleteForever: (id) => invoke('delete_forever', { id }),
   emptyTrash: () => invoke('empty_trash'),
   discard: (path) => invoke('discard_entry', { path }),
+  changeFolder: () => pickFolder(),
   checkUpdate: () => invoke('check_update'),
   installUpdate: () => invoke('install_update'),
   // Android's WebView IPC carries JSON only: the bytes go as base64 there.
@@ -196,8 +204,9 @@ export type FakeAgent = {
 /** In-memory stand-in with the same naming rules as the Rust side (simplified). */
 export function memoryVault(
   seed: Record<string, string> = {},
-  options: { modified?: Record<string, number>; folders?: string[] } = {},
+  options: { modified?: Record<string, number>; folders?: string[]; label?: string } = {},
 ): Vault & { agent: FakeAgent } {
+  let label = options.label ?? '(in-memory preview: nothing is saved to disk)';
   const files = new Map<string, string>(Object.entries(seed));
   // When each note was last written. The seed notes count as written an hour ago.
   const mtimes = new Map<string, number>(Object.entries(options.modified ?? {}));
@@ -243,7 +252,7 @@ export function memoryVault(
     for (const p of [...folders]) if (p === from || p.startsWith(from + '/')) { folders.delete(p); folders.add(to + p.slice(from.length)); }
   };
   return {
-    info: async () => '(in-memory preview: nothing is saved to disk)',
+    info: async () => label,
     tree: async () => build(''),
     home: async () => ({
       notes: [...files.keys()]
@@ -325,22 +334,24 @@ export function memoryVault(
       echo({ renamed: [[p, to]], structure: true });
       return to;
     },
+    // Like shadow-core's search index: every word in the title or the text, title
+    // matches first, then the newest; a snippet around the first match.
     search: async (q) => {
       const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-      const hits: (Hit & { rank: number })[] = [];
+      if (!words.length) return [];
+      const hits: (Hit & { inTitle: boolean })[] = [];
       for (const [path, text] of files) {
-        if (path.startsWith('.trash/')) continue;
+        if (path.startsWith('.') || !/\.md$/i.test(path)) continue;
         const title = titleOf(path);
-        const lp = path.toLowerCase();
-        const base = /^(agents|claude)\.md$/.test(lp) ? 2 : 0;
-        if (words.every((w) => lp.includes(w))) hits.push({ rank: base, path, title, snippet: '' });
-        else if (words.every((w) => lp.includes(w) || text.toLowerCase().includes(w))) {
-          const line = text.split('\n').find((l) => l.toLowerCase().includes(words[0])) ?? '';
-          hits.push({ rank: base + 1, path, title, snippet: line.trim().replace(/^[#\-*> ]+/, '').slice(0, 140) });
-        }
+        const lt = title.toLowerCase();
+        const plain = searchText(text, title);
+        const lx = plain.toLowerCase();
+        const inTitle = words.every((w) => lt.includes(w));
+        if (!inTitle && !words.every((w) => lt.includes(w) || lx.includes(w))) continue;
+        hits.push({ path, title, snippet: snippetOf(plain, words), modified: mtimes.get(path) ?? started, inTitle });
       }
-      hits.sort((a, b) => a.rank - b.rank || a.title.localeCompare(b.title));
-      return hits.slice(0, 50).map(({ rank: _r, ...h }) => h);
+      hits.sort((a, b) => Number(b.inTitle) - Number(a.inTitle) || b.modified! - a.modified! || a.path.localeCompare(b.path));
+      return hits.slice(0, 50).map(({ inTitle: _i, ...h }) => h);
     },
     remove: async (p) => {
       const id = `${Date.now()}/${p.split('/').pop()}`;
@@ -387,6 +398,30 @@ export function memoryVault(
         return true;
       }
       return false;
+    },
+    // Settings › Change folder in the browser preview: the picker is pretend.
+    // `window.__shadowPick` = 'cancelled' or 'same' makes it say so (tests).
+    changeFolder: async () => {
+      const how = (window as unknown as { __shadowPick?: FolderPick }).__shadowPick ?? 'changed';
+      if (how !== 'changed') return how;
+      files.clear();
+      mtimes.clear();
+      folders.clear();
+      trashed.clear();
+      const now = Date.now();
+      const picked: [string, string, number][] = [
+        ['Inbox/From the PC.md', 'Notes that were already in this folder\n', now - 600_000],
+        ['Garden/Seeds to order.md', 'Tomatoes, basil, marigolds\n', now - 86_400_000 * 2],
+      ];
+      folders.add('Inbox');
+      for (const [p, t, m] of picked) {
+        files.set(p, t);
+        mtimes.set(p, m);
+        for (let d = parentOf(p); d; d = parentOf(d)) folders.add(d);
+      }
+      label = 'Documents/Synced notes';
+      notify({ structure: true, trash: true });
+      return 'changed';
     },
     checkUpdate: async () => {
       await new Promise((r) => setTimeout(r, 600));
@@ -484,6 +519,50 @@ export function manyVault(now = Date.now()): ReturnType<typeof memoryVault> {
     modified[p] = now - i * 1_800_000;
   }
   return memoryVault(files, { modified, folders: ['Inbox', 'Work', 'Ideas'] });
+}
+
+/** A note's text as plain words for search, like shadow-core's `search::text_of` (simplified). */
+export function searchText(text: string, title: string): string {
+  const lines = text
+    .replace(/^---\n[\s\S]*?\n---\n/, '')
+    .split('\n')
+    .map((l) =>
+      l
+        .trim()
+        .replace(/^(#+|>|[-*+]|\d+[.)])\s+/, '')
+        .replace(/^\[[ xX]\]\s*/, '')
+        .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+        .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+        .replace(/[*_`~]|==/g, '')
+        .trim(),
+    )
+    .filter((l) => l && !/^(```|~~~)/.test(l));
+  const norm = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  if (lines.length && norm(lines[0]) === norm(title)) lines.shift();
+  return lines.join('\n');
+}
+
+/** The words around the first match, like shadow-core's `search::snippet`. */
+export function snippetOf(text: string, words: string[]): string {
+  const chars = [...text.replace(/\n/g, '·')];
+  const lower = chars.map((c) => c.toLowerCase()[0] ?? c);
+  let at = -1;
+  for (const w of words) {
+    const wc = [...w];
+    for (let i = 0; i + wc.length <= lower.length; i++) {
+      if (wc.every((c, j) => lower[i + j] === c)) {
+        if (at < 0 || i < at) at = i;
+        break;
+      }
+    }
+  }
+  let start = at > 32 ? at - 32 : 0;
+  while (start > 0 && start < at && !/\s/.test(chars[start - 1])) start++;
+  const end = Math.min(chars.length, start + 120);
+  let out = chars.slice(start, end).join('').replace(/·/g, ' · ').split(/\s+/).filter(Boolean).join(' ');
+  if (start > 0) out = '…' + out;
+  if (end < chars.length) out += '…';
+  return out;
 }
 
 /** A line of a note's text for Home, like shadow-core's `home::preview` (simplified). */

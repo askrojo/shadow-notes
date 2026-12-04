@@ -28,6 +28,14 @@ impl FsStorage {
         &self.root
     }
 
+    /// Sets a file's last-modified time to `secs_ago` seconds ago, as another app
+    /// writing it then would (tests of the indexes, which key notes by that time).
+    #[cfg(test)]
+    pub fn set_age(&self, path: &str, secs_ago: u64) {
+        let f = fs::File::options().write(true).open(self.resolve(path).unwrap()).unwrap();
+        f.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(secs_ago)).unwrap();
+    }
+
     /// The file system path for `path`. Every folder on the way must be a real
     /// folder (not a link); the last part may be anything or missing.
     fn resolve(&self, path: &str) -> Result<PathBuf> {

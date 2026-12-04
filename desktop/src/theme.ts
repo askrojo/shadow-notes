@@ -30,3 +30,21 @@ export function syncTitleBar(): void {
   const set = document.documentElement.getAttribute('data-theme');
   if (set === 'light' || set === 'dark') applyTheme(set, false);
 }
+
+/** Settings › Theme on the phone: follow the system, or always light or dark. */
+export type ThemeChoice = 'system' | Theme;
+
+export function themeChoice(): ThemeChoice {
+  const set = document.documentElement.getAttribute('data-theme');
+  return set === 'light' || set === 'dark' ? set : 'system';
+}
+
+export function chooseTheme(choice: ThemeChoice): void {
+  if (choice !== 'system') return applyTheme(choice);
+  document.documentElement.removeAttribute('data-theme');
+  try {
+    localStorage.removeItem(KEY);
+  } catch {
+    /* nothing was remembered */
+  }
+}

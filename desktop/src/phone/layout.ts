@@ -145,3 +145,42 @@ export function visibleItems(items: Item[], scrollTop: number, viewHeight: numbe
   for (let i = lo; i < items.length && items[i].top <= to; i++) out.push(items[i]);
   return out;
 }
+
+/**
+ * `text` cut into pieces, `hit` where a search word is (any case), for <mark>
+ * highlighting. Overlapping words merge into one mark.
+ */
+export function highlight(text: string, query: string): { text: string; hit: boolean }[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const lower = text.toLowerCase();
+  // Lowercasing can change a string's length (rarely): then nothing is marked.
+  if (!words.length || lower.length !== text.length) return [{ text, hit: false }];
+  const on = new Array<boolean>(text.length).fill(false);
+  for (const w of words) {
+    for (let i = lower.indexOf(w); i >= 0; i = lower.indexOf(w, i + 1)) on.fill(true, i, i + w.length);
+  }
+  const out: { text: string; hit: boolean }[] = [];
+  for (let i = 0; i < text.length; ) {
+    let j = i;
+    while (j < text.length && on[j] === on[i]) j++;
+    out.push({ text: text.slice(i, j), hit: on[i] });
+    i = j;
+  }
+  return out.length ? out : [{ text, hit: false }];
+}
+
+/** Days Trash keeps a note before it goes for good (shadow-core `trash::purge`). */
+export const TRASH_DAYS = 30;
+
+/** "29 days left", "1 day left", "Goes today" for something deleted at `deletedAt`. */
+export function daysLeft(deletedAt: number, now: number): string {
+  const left = TRASH_DAYS - Math.floor(Math.max(0, now - deletedAt) / DAY);
+  if (left <= 0) return 'Goes today';
+  return left === 1 ? '1 day left' : `${left} days left`;
+}
+
+/** "3 notes", "1 note", "50 or more notes" (search stops at 50). */
+export function countNotes(n: number, limit = 50): string {
+  if (n >= limit) return `${limit} or more notes`;
+  return n === 1 ? '1 note' : `${n} notes`;
+}

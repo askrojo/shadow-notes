@@ -40,6 +40,8 @@ export default defineConfig({
   clearScreen: false,
   server: { port: 1420, strictPort: true, watch: { ignored: ['**/src-tauri/**'] } },
   envPrefix: ['VITE_', 'TAURI_ENV_'],
+  // The version Settings › About shows in the browser preview (the app asks Tauri).
+  define: { 'import.meta.env.VITE_APP_VERSION': JSON.stringify(JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version) },
   // chrome83: the WebView Android 11 (the phone app's oldest supported version) ships
   // with, before Play updates it. Newer syntax (??= and the like) stops the page there.
   build: { target: ['es2020', 'chrome83'], sourcemap: false, chunkSizeWarningLimit: 1200 },

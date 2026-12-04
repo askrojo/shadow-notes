@@ -289,7 +289,7 @@ fn same_words(a: &str, b: &str) -> bool {
 }
 
 /// One line of Markdown as plain words.
-fn plain(line: &str) -> String {
+pub fn plain(line: &str) -> String {
     let mut s = line;
     // Block marks: headings, quotes, list bullets and numbers, task boxes.
     loop {
