@@ -201,7 +201,7 @@ class M7ShareTest {
         sh("rm -rf $SHOTS")
         assertEquals("not a fresh install: a folder is already picked", FolderGrant.State.NONE, FolderGrant.state(ctx))
         ctx.startActivity(
-            Intent().setClassName(ctx, "${ctx.packageName}.AccessActivity").setAction(Intent.ACTION_MAIN)
+            Intent(ctx, AccessActivity::class.java).setAction(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_LAUNCHER).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
         waitFor("Get started", text("get started")).click()
@@ -214,7 +214,7 @@ class M7ShareTest {
         Thread.sleep(800)
         waitFor("Allow", text("allow")).click()
         assertTrue("no lasting grant after Allow", waitUntil(15_000) { FolderGrant.state(ctx) == FolderGrant.State.OK })
-        assertTrue("Home did not open", waitUntil(40_000) { resumed().let { it.contains("MainActivity") || it.contains(".AccessActivity") } })
+        assertTrue("Home did not open", waitUntil(40_000) { resumed().contains("MainActivity") })
         // No Home press here: after one, Android holds back activity starts from apps
         // for about 5 s (seen on API 30), which would swallow the next share.
         Thread.sleep(2_000)
@@ -253,7 +253,7 @@ class M7ShareTest {
         shot("3-highlight")
         WebShell.Last.ui = null
         waitFor("Open", By.text("Open")).click()
-        assertTrue("Open did not open the app (in front: ${resumed()})", waitUntil(40_000) { resumed().let { it.contains("MainActivity") || it.contains(".AccessActivity") } })
+        assertTrue("Open did not open the app (in front: ${resumed()})", waitUntil(40_000) { resumed().contains("MainActivity") })
         if (!waitUntil(40_000) { WebShell.Last.ui?.optString("open") == note }) {
             shot("failed-open")
             fail("the app did not open $note (ui: ${WebShell.Last.ui})")

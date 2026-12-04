@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Onboarding 1 · Welcome. OnboardActivity pads it for the system bars. -->
+<!-- Onboarding 1 · Welcome. AccessActivity pads it for the system bars. -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/onboard_root"
     android:layout_width="match_parent"

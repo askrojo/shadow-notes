@@ -372,7 +372,7 @@ class ShareActivity : ComponentActivity() {
 
     private fun open(note: String?) {
         stopCountdown()
-        val next = Intent(this, MainActivity::class.java)
+        val next = Intent(this, AccessActivity::class.java)
             .setAction(Intent.ACTION_MAIN)
             .addCategory(Intent.CATEGORY_LAUNCHER)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

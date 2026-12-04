@@ -32,7 +32,7 @@ echo "== 1. First start, no folder access yet"
 adb shell am start -W -n "$pkg/.AccessActivity"
 sleep 6
 shot 1-access-screen
-adb shell dumpsys activity activities | grep -q "OnboardActivity" || fail "the access screen did not show"
+adb shell dumpsys activity activities | grep -q "AccessActivity" || fail "the access screen did not show"
 
 adb logcat -d > "$shots/logcat.txt"
 if grep -E "FATAL EXCEPTION|UnsatisfiedLinkError" -A20 "$shots/logcat.txt" | grep -q "$pkg"; then

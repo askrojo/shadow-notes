@@ -105,7 +105,7 @@ class M8SyncTest {
     private fun launchApp() {
         WebShell.Last.ui = null
         ctx.startActivity(
-            Intent().setClassName(ctx, "${ctx.packageName}.AccessActivity")
+            Intent(ctx, AccessActivity::class.java)
                 .setAction(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_LAUNCHER)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -139,7 +139,7 @@ class M8SyncTest {
     }
 
     private fun waitForHome(what: String) {
-        if (!waitUntil(40_000) { resumed().let { it.contains("MainActivity") || it.contains(".AccessActivity") } }) {
+        if (!waitUntil(40_000) { resumed().contains("MainActivity") }) {
             shot("no-home-$what")
             fail("Home did not open after $what (in front: ${resumed()})")
         }
@@ -151,7 +151,7 @@ class M8SyncTest {
 
     /** The test runner finishes every activity after each test: open the app again, then Back to Home. */
     private fun ensureHome() {
-        if (!resumed().let { it.contains("MainActivity") || it.contains(".AccessActivity") }) {
+        if (!resumed().contains("MainActivity")) {
             launchApp()
             waitForHome("relaunch")
         }
@@ -307,7 +307,7 @@ class M8SyncTest {
             ui("syncNow")?.let { tapCss("syncNow") }
             Thread.sleep(4_000)
             backToHome()
-            assertTrue("the app is no longer in front: ${resumed()}", resumed().let { it.contains("MainActivity") || it.contains(".AccessActivity") })
+            assertTrue("the app is no longer in front: ${resumed()}", resumed().contains("MainActivity"))
             assertEquals("the app's process changed (a crash?)", pid, sh("pidof ${ctx.packageName}").trim())
             Log.i(TAG, "PASS wifi off: the dot shows error (${uiString("syncLine")}), nothing crashed (pid $pid)")
         } finally {

@@ -80,7 +80,7 @@ class M2DeviceTest {
 
     private fun launchApp() {
         ctx.startActivity(
-            Intent().setClassName(ctx, "${ctx.packageName}.AccessActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            Intent(ctx, AccessActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         )
     }
 

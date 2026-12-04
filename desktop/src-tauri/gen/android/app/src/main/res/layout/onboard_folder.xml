@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Onboarding 2 · Folder access: the folder picker, and the cancelled and
-     access-lost states. OnboardActivity pads it for the system bars. -->
+     access-lost states. AccessActivity pads it for the system bars. -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/onboard_root"
     android:layout_width="match_parent"

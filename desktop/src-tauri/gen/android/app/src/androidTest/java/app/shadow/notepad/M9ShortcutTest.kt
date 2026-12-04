@@ -123,7 +123,7 @@ class M9ShortcutTest {
     private fun launchApp() {
         WebShell.Last.ui = null
         startFromOutside(
-            Intent().setClassName(ctx, "${ctx.packageName}.AccessActivity")
+            Intent(ctx, AccessActivity::class.java)
                 .setAction(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_LAUNCHER)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -143,7 +143,7 @@ class M9ShortcutTest {
     }
 
     private fun waitForHome(what: String) {
-        if (!waitUntil(40_000) { resumed().let { it.contains("MainActivity") || it.contains(".AccessActivity") } }) {
+        if (!waitUntil(40_000) { resumed().contains("MainActivity") }) {
             shot("no-home-$what")
             fail("Home did not open after $what (in front: ${resumed()})")
         }
@@ -164,7 +164,7 @@ class M9ShortcutTest {
     }
 
     private fun ensureHome() {
-        if (!resumed().let { it.contains("MainActivity") || it.contains(".AccessActivity") }) {
+        if (!resumed().contains("MainActivity")) {
             launchApp()
             waitForHome("relaunch")
         }
@@ -233,7 +233,7 @@ class M9ShortcutTest {
             names += "$what=$name"
         }
         // What the launcher is handed for this app.
-        val launcher = pm.getActivityIcon(android.content.ComponentName(ctx.packageName, "${ctx.packageName}.AccessActivity"))
+        val launcher = pm.getActivityIcon(android.content.ComponentName(ctx, AccessActivity::class.java))
         assertTrue("the launcher activity's icon is not adaptive", launcher is AdaptiveIconDrawable)
         Log.i(TAG, "PASS icon: adaptive with foreground, background${if (android.os.Build.VERSION.SDK_INT >= 33) " and monochrome" else " (monochrome is read on Android 13+)"} (${names.joinToString()})")
     }

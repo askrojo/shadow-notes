@@ -96,7 +96,7 @@ class M6SearchTrashSettingsTest {
     private fun launchApp() {
         WebShell.Last.ui = null
         ctx.startActivity(
-            Intent().setClassName(ctx, "${ctx.packageName}.AccessActivity")
+            Intent(ctx, AccessActivity::class.java)
                 .setAction(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_LAUNCHER)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -132,7 +132,7 @@ class M6SearchTrashSettingsTest {
     }
 
     private fun waitForHome(what: String) {
-        if (!waitUntil(40_000) { resumed().let { it.contains("MainActivity") || it.contains(".AccessActivity") } }) {
+        if (!waitUntil(40_000) { resumed().contains("MainActivity") }) {
             shot("no-home-$what")
             fail("Home did not open after $what (in front: ${resumed()})")
         }
@@ -149,7 +149,7 @@ class M6SearchTrashSettingsTest {
     private fun ensureHome() {
         val front = resumed()
         Log.i(TAG, "in front: $front")
-        if (!(front.contains("MainActivity") || front.contains(".AccessActivity"))) {
+        if (!front.contains("MainActivity")) {
             launchApp()
             waitForHome("relaunch")
         }

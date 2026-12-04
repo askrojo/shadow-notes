@@ -87,7 +87,7 @@ class M5EditorTest {
     private fun launchApp() {
         WebShell.Last.ui = null
         ctx.startActivity(
-            Intent().setClassName(ctx, "${ctx.packageName}.AccessActivity")
+            Intent(ctx, AccessActivity::class.java)
                 .setAction(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_LAUNCHER)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -121,7 +121,7 @@ class M5EditorTest {
     }
 
     private fun waitForHome(what: String) {
-        if (!waitUntil(40_000) { resumed().let { it.contains("MainActivity") || it.contains(".AccessActivity") } }) {
+        if (!waitUntil(40_000) { resumed().contains("MainActivity") }) {
             shot("no-home-$what")
             fail("Home did not open after $what (in front: ${resumed()})")
         }
@@ -133,7 +133,7 @@ class M5EditorTest {
     }
 
     private fun ensureHome() {
-        if (!resumed().let { it.contains("MainActivity") || it.contains(".AccessActivity") }) {
+        if (!resumed().contains("MainActivity")) {
             launchApp()
             waitForHome("relaunch")
         }
@@ -455,7 +455,7 @@ class M5EditorTest {
         // The photo picker in its several-at-once mode wants "Add" (or "Add (1)", "Done").
         val confirm = Pattern.compile("^(Add|Done|Select|Allow)\\b.*", Pattern.CASE_INSENSITIVE)
         waitUntil(8_000) {
-            if (resumed().let { it.contains("MainActivity") || it.contains(".AccessActivity") }) return@waitUntil true
+            if (resumed().contains("MainActivity")) return@waitUntil true
             val button = device.findObject(By.text(confirm)) ?: device.findObject(By.desc(confirm))
             if (button != null) {
                 Log.i(TAG, "picker: confirming with '${button.text ?: button.contentDescription}'")
@@ -464,8 +464,8 @@ class M5EditorTest {
             }
             false
         }
-        if (!resumed().let { it.contains("MainActivity") || it.contains(".AccessActivity") }) shot("7-picker-after-tap")
-        assertTrue("the picker did not come back to the app (in front: ${resumed()})", waitUntil(15_000) { resumed().let { it.contains("MainActivity") || it.contains(".AccessActivity") } })
+        if (!resumed().contains("MainActivity")) shot("7-picker-after-tap")
+        assertTrue("the picker did not come back to the app (in front: ${resumed()})", waitUntil(15_000) { resumed().contains("MainActivity") })
         val rendered = waitUntil(20_000) { (uiInt("images") ?: 0) >= 1 }
         Thread.sleep(1_500)
         shot("8-picture")

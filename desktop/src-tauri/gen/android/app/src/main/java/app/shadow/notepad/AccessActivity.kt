@@ -12,6 +12,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
@@ -21,11 +22,9 @@ import com.google.android.material.button.MaterialButton
 import org.json.JSONObject
 
 /**
- * Onboarding (plan milestone M3), opened by MainActivity when there is no usable
- * notes folder. The launcher icon itself opens MainActivity directly (the
- * `.AccessActivity` alias in the manifest), so a normal start has no hop between
- * screens for Android to animate. With a folder after all, this hands straight
- * over to MainActivity, passing on the intent. Otherwise:
+ * The app's front door, and where shares from other apps arrive. With a usable
+ * notes folder it hands straight over to MainActivity (passing on anything
+ * shared). Without one it shows the onboarding (plan milestone M3):
  *
  * 1. Welcome, the first time only (nothing picked yet).
  * 2. Folder access: Choose folder opens Android's folder picker at Documents. A
@@ -36,7 +35,7 @@ import org.json.JSONObject
  * After a pick, the starter note goes into the folder if it is empty
  * (shadow-core `starter`, through SafStorage), then Home opens.
  */
-class OnboardActivity : ComponentActivity() {
+class AccessActivity : ComponentActivity() {
     private enum class Page { WELCOME, FOLDER }
 
     private var page = Page.WELCOME
@@ -55,6 +54,12 @@ class OnboardActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // The splash (plan M9): the icon on the app's own paper colour, light or dark.
+        // Only here, the launcher's way in: MainActivity keeps its plain paper theme so
+        // its cold start (Home's saved first screen) is as it was. Android 12+ draws its
+        // own splash from the icon; the compat call there only held the first frame back
+        // (tablet cold start 1.6 s instead of 1.4 s), so it runs on Android 11 alone.
+        if (android.os.Build.VERSION.SDK_INT < 31) installSplashScreen()
         super.onCreate(savedInstanceState)
         if (Storage.granted(this)) {
             open()
@@ -216,6 +221,11 @@ class OnboardActivity : ComponentActivity() {
         if (pair) next.putExtra(MainActivity.PAIR, true)
         next.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         startActivity(next)
+        // No animation for the hand-over: Home appears in place of the splash.
+        if (android.os.Build.VERSION.SDK_INT >= 34) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+        }
         finish()
         @Suppress("DEPRECATION")
         overridePendingTransition(0, 0)
