@@ -177,7 +177,7 @@ impl StoreFolder {
                 return Ok(rows.clone());
             }
         }
-        let listing = self.inner.index.lock().unwrap_or_else(|e| e.into_inner()).scan(self.s()).map_err(err)?;
+        let listing = self.scan_and_keep().map_err(err)?;
         self.inner.fresh(&listing.notes);
         Ok(listing.notes)
     }
@@ -201,11 +201,28 @@ impl StoreFolder {
         }
     }
 
+    /// Lists the folder for Home, and saves the index at once if the listing found
+    /// a note gone or folders changed: the next cold start shows Home from it, and
+    /// a deleted note still at the top would push every row down when the live
+    /// list lands (new and changed notes are saved once their previews are read).
+    fn scan_and_keep(&self) -> shadow_core::storage::Result<home::Listing> {
+        let (listing, changed) = {
+            let mut index = self.inner.index.lock().unwrap_or_else(|e| e.into_inner());
+            let listing = index.scan(self.s())?;
+            let changed = index.take_changed() && Index::stale(&listing).is_empty();
+            (listing, changed)
+        };
+        if changed {
+            self.inner.save_index();
+        }
+        Ok(listing)
+    }
+
     /// The rescan after a cold start showed `shown`: reads what is new and tells the
     /// page when Home differs.
     fn rescan(&self, shown: &home::Listing) {
         let t = std::time::Instant::now();
-        let listing = match self.inner.index.lock().unwrap_or_else(|e| e.into_inner()).scan(self.s()) {
+        let listing = match self.scan_and_keep() {
             Ok(l) => l,
             Err(e) => {
                 eprintln!("shadow notes: Home rescan failed: {e}");
@@ -509,7 +526,7 @@ impl Folder for StoreFolder {
                 }
             }
         }
-        let listing = self.inner.index.lock().unwrap_or_else(|e| e.into_inner()).scan(self.s()).map_err(err)?;
+        let listing = self.scan_and_keep().map_err(err)?;
         let stale = Index::stale(&listing);
         eprintln!(
             "shadow notes: Home listed {} notes in {} folders in {} ms ({} without a preview yet)",
@@ -781,6 +798,30 @@ mod tests {
         wait_for_previews(&f);
         let h = f.home().unwrap();
         assert_eq!(h.notes.len(), 6);
+    }
+
+    #[test]
+    fn the_next_start_does_not_show_a_deleted_note() {
+        let (dir, f, _) = folder();
+        f.create_folder("", "Work").unwrap();
+        let mut paths = vec![];
+        for i in 0..3 {
+            let p = f.create_note("Work", &format!("Note {i}")).unwrap();
+            f.write_note(&p, &format!("# Note {i}\nline {i}"), None).unwrap();
+            paths.push(p);
+        }
+        f.home().unwrap();
+        wait_for_previews(&f);
+        // Gone to the Trash; Home lists again (nothing left to read, so no preview
+        // pass saves the index): the saved index must drop it all the same.
+        f.delete(&paths[2]).unwrap();
+        assert_eq!(f.home().unwrap().notes.len(), 2);
+        drop(f);
+        let s = Arc::new(FsStorage::new(dir.path().join("notes")).unwrap());
+        let f = StoreFolder::open(s, "t".into(), Some(dir.path().join("index.json")), Box::new(|| ())).unwrap();
+        let first = f.home().unwrap();
+        assert_eq!(first.notes.len(), 2, "the cold start's Home from the index");
+        assert!(first.notes.iter().all(|r| r.path != paths[2]));
     }
 
     #[test]

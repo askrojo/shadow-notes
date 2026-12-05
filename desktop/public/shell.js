@@ -9,13 +9,25 @@
     var q = location.search;
     if (!android && !(q.indexOf('mobile') >= 0 && q.indexOf('shell') >= 0)) return;
     var saved = JSON.parse(localStorage.getItem('shadow.shell') || 'null');
-    if (!saved || saved.v !== 1 || saved.w !== window.innerWidth || typeof saved.html !== 'string') return;
+    if (!saved || saved.v !== 2 || saved.w !== window.innerWidth || typeof saved.html !== 'string') return;
     var el = document.createElement('div');
     el.id = 'shadow-shell';
     el.setAttribute('aria-hidden', 'true');
-    // Taps go through to the app underneath; the copy only shows.
+    // Taps go through to the app underneath; the copy only shows. It fills the
+    // window in the colour the bars will have, and the copy sits exactly where the
+    // app was (inside the status and navigation bars), so nothing moves when the
+    // live Home takes over.
     el.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;z-index:2147483000;pointer-events:none;';
-    el.innerHTML = saved.html;
+    if (typeof saved.bg === 'string') el.style.background = saved.bg;
+    var box = saved.box || { t: 0, l: 0, w: window.innerWidth, h: window.innerHeight };
+    var inner = document.createElement('div');
+    inner.style.cssText = 'position:absolute;overflow:hidden;';
+    inner.style.top = box.t + 'px';
+    inner.style.left = box.l + 'px';
+    inner.style.width = box.w + 'px';
+    inner.style.height = box.h + 'px';
+    inner.innerHTML = saved.html;
+    el.appendChild(inner);
     // The page's policy drops style attributes in markup, so they were saved as
     // data-s and are set here through the style object, which it allows.
     var styled = el.querySelectorAll('[data-s]');

@@ -60,6 +60,10 @@ pub struct Index {
     folders: Vec<String>,
     #[serde(default)]
     scanned: bool,
+    /// Something a saved copy doesn't have yet: a note gone, folders changed, a
+    /// preview remembered ([`Index::take_changed`]). Not saved itself.
+    #[serde(skip)]
+    changed: bool,
 }
 
 /// True for the files Home lists: `.md`, any case.
@@ -104,7 +108,11 @@ impl Index {
         }
         let present: std::collections::HashSet<&str> =
             out.notes.iter().map(|r| r.path.as_str()).collect();
+        let before = self.notes.len();
         self.notes.retain(|p, _| present.contains(p.as_str()));
+        if self.notes.len() != before || self.folders != out.folders || !self.scanned {
+            self.changed = true;
+        }
         self.folders = out.folders.clone();
         self.scanned = true;
         Ok(out)
@@ -156,8 +164,15 @@ impl Index {
         Ok(p)
     }
 
+    /// True once if the index changed since the last call: save it then, or the next
+    /// cold start shows a Home that has moved on (a deleted note still at the top).
+    pub fn take_changed(&mut self) -> bool {
+        std::mem::take(&mut self.changed)
+    }
+
     /// Remembers a preview read elsewhere (without holding the index while reading).
     pub fn remember(&mut self, row: &Row, preview: String) {
+        self.changed = true;
         self.notes.insert(
             row.path.clone(),
             Cached {
@@ -170,7 +185,7 @@ impl Index {
 
     /// Forgets one note, so its next scan reads it again (the app just changed it).
     pub fn forget(&mut self, path: &str) {
-        self.notes.remove(path);
+        self.changed |= self.notes.remove(path).is_some();
     }
 }
 
@@ -427,6 +442,37 @@ mod tests {
         assert_eq!(paths, ["Work/Clients/c.md", "Work/b.MD", "a.md"]);
         assert_eq!(l.folders, ["Work", "Work/Clients"]);
         assert!(l.notes.iter().all(|r| r.preview.is_none()));
+    }
+
+    #[test]
+    fn a_scan_that_finds_a_note_gone_says_the_saved_index_is_out_of_date() {
+        let (_d, s) = folder();
+        s.create_file("", "a.md", b"a").unwrap();
+        s.create_file("", "b.md", b"b").unwrap();
+        let mut index = Index::default();
+        let l = index.scan(&s).unwrap();
+        assert!(index.take_changed(), "the first scan");
+        for row in &l.notes {
+            index.fill(&s, row).unwrap();
+        }
+        assert!(index.take_changed(), "previews read");
+        index.scan(&s).unwrap();
+        assert!(!index.take_changed(), "nothing new");
+        // Saved and loaded again: nothing to save yet.
+        let mut again = Index::from_json(&index.to_json());
+        again.scan(&s).unwrap();
+        assert!(!again.take_changed());
+        // A note deleted (here, by sync or an agent): the copy on disk still lists it.
+        s.delete("b.md").unwrap();
+        let l = again.scan(&s).unwrap();
+        assert_eq!(l.notes.len(), 1);
+        assert!(again.take_changed(), "b.md gone");
+        assert!(!again.take_changed(), "only once");
+        assert_eq!(Index::from_json(&again.to_json()).snapshot().unwrap().notes.len(), 1);
+        // A folder made.
+        s.create_dir("", "Work").unwrap();
+        again.scan(&s).unwrap();
+        assert!(again.take_changed(), "folders changed");
     }
 
     #[test]

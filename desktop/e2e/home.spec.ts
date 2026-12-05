@@ -251,15 +251,15 @@ test('saved first screen: a cold start shows the last Home at once, then the liv
   expect(await shell.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe('none');
   await page.unroute(/\/\?mobile/);
   await page.screenshot({ path: `../out/M4/playwright-${test.info().project.name}-saved-screen.png` });
+  // A window of another width doesn't use it (no app on this page to save it again).
+  const v = page.viewportSize()!;
+  await page.setViewportSize({ width: v.width + 50, height: v.height });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(shell).toHaveCount(0);
+  await page.setViewportSize(v);
   await page.unroute(/\/(src\/main\.tsx|assets\/index-[^/]+\.js)/);
   await page.reload();
   await expect(row(page, 'Personal/Groceries.md')).toBeVisible();
-  await expect(shell).toHaveCount(0);
-  // A window of another width doesn't use it.
-  const v = page.viewportSize()!;
-  await page.setViewportSize({ width: v.width + 50, height: v.height });
-  await page.route(/\/(src\/main\.tsx|assets\/index-[^/]+\.js)/, (r) => r.abort());
-  await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(shell).toHaveCount(0);
 });
 
