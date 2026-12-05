@@ -365,6 +365,11 @@ m4() {
     done
     echo "  first frame: ${drift:-no saved first screen}" | tee -a "$out/cold-start.log"
     drifts+=("${drift:-none}")
+    # Leave as a person does (the Home key) before the next kill: the page saves its
+    # first screen on leaving, as it would on the phone between two starts.
+    sleep 1
+    adb shell input keyevent KEYCODE_HOME
+    sleep 1
   done
   echo "cold starts (ms from app start to the first row): ${times[*]}"
   # The launcher's front door hands over to Home inside one task: Android 14+

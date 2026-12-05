@@ -94,3 +94,23 @@ test('kept up to date: saved with a snackbar showing; dropped when leaving a fol
   await page.evaluate(() => window.dispatchEvent(new Event('shadow-pause')));
   expect(await saved(page)).toBeNull();
 });
+
+test('dropped when leaving from a note that was edited: it will be the newest note at the next start', async ({ page }) => {
+  await page.goto('/?mobile&seed=demo&shell');
+  await expect(page.locator('.ph-row').first()).toBeVisible();
+  await expect.poll(async () => (await saved(page))?.html.length ?? 0).toBeGreaterThan(400);
+  // Opened and left untouched: the picture stays.
+  const last = page.locator('.ph-row[data-path]').last();
+  await last.scrollIntoViewIfNeeded();
+  await last.click();
+  await expect(page.locator('.ProseMirror')).toBeVisible();
+  await page.waitForTimeout(600);
+  await page.evaluate(() => window.dispatchEvent(new Event('shadow-pause')));
+  expect(await saved(page)).not.toBeNull();
+  // Typed in, then the app leaves with the note still open.
+  await page.locator('.ProseMirror').click();
+  await page.keyboard.type(' edited');
+  await page.waitForTimeout(100);
+  await page.evaluate(() => window.dispatchEvent(new Event('shadow-pause')));
+  expect(await saved(page)).toBeNull();
+});

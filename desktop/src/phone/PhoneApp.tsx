@@ -649,6 +649,8 @@ export default function PhoneApp() {
     names: new Map(folders.map((f) => [f.path, f.name])),
     total: data?.notes.length ?? 0,
   };
+  /** A note was saved since the picture was: it moves to the top of All notes. */
+  const wrote = useRef(false);
   /** Saves the picture if Home is showing All notes at the top; false if it can't now. */
   const saveShell = useCallback((): boolean => {
     const now = shellNow.current;
@@ -680,6 +682,7 @@ export default function PhoneApp() {
       const bg = getComputedStyle(document.documentElement).backgroundColor;
       if (html.length < 400_000) {
         localStorage.setItem('shadow.shell', JSON.stringify({ v: 2, w: window.innerWidth, rows, notes: now.total, sig: now.sig, box, bg, html }));
+        wrote.current = false;
         return true;
       }
     } catch {
@@ -693,14 +696,15 @@ export default function PhoneApp() {
     return () => window.clearTimeout(t);
   }, [data, sig, screen, drawer, sheet, snack, filter, open, searching, panel, wc, saveShell]);
   // Leaving: save it now; if Home isn't showing All notes and the notes changed
-  // since it was saved, drop it rather than show old notes at the next start.
+  // since it was saved (or a note open now was edited, and its save on leaving
+  // lands after this), drop it rather than show old notes at the next start.
   useEffect(
     () =>
       onLeave(() => {
         if (saveShell()) return;
         try {
           const saved = JSON.parse(localStorage.getItem('shadow.shell') ?? 'null') as { sig?: string } | null;
-          if (saved && saved.sig !== shellNow.current.sig) {
+          if (saved && (saved.sig !== shellNow.current.sig || wrote.current)) {
             localStorage.removeItem('shadow.shell');
             mark('saved first screen dropped (out of date)');
           }
@@ -827,7 +831,11 @@ export default function PhoneApp() {
           key={open.session}
           path={open.path}
           register={(h) => (editorRef.current = h)}
-          onSaveState={(s) => setSave(s)}
+          onSaveState={(s) => {
+            // A save makes the note the newest: the saved first screen's order is old.
+            if (s === 'saving') wrote.current = true;
+            setSave(s);
+          }}
           onNotice={(m) => say(m)}
           onOpenWikilink={(target) => {
             const hit = allPaths.find((p) => titleOf(p).toLowerCase() === target.toLowerCase());
