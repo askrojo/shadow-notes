@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupOf, layoutItems, matchFolders, notesIn, recentFolders, topFolders, visibleItems, widthClass, ROW_H, ROW_TAG_H, HEADER_H } from './layout';
+import { groupOf, layoutItems, matchFolders, notesIn, recentFolders, sessionFolders, topFolders, visibleItems, widthClass, ROW_H, ROW_TAG_H, HEADER_H } from './layout';
 
 const now = new Date(2026, 11, 2, 15, 0).getTime(); // Wed 2 Dec 2026, 15:00
 const at = (d: number, h = 12) => new Date(2026, 11, 2 - d, h).getTime();
@@ -48,6 +48,33 @@ describe('phone Home layout', () => {
     expect(paths(recentFolders(all.slice(0, 4), {}, 4))).toEqual(['F00', 'F01', 'F02']);
     expect(paths(matchFolders(all, 'f1 9'))).toEqual(['F19']);
     expect(matchFolders(all, '').length).toBe(21);
+  });
+
+  it('keeps the chips in one order while the app is open: new ones only go at the end', () => {
+    const names = Array.from({ length: 20 }, (_, i) => `F${String(i).padStart(2, '0')}`);
+    const notes = names.slice(0, 19).map((n, i) => row(`${n}/a.md`, at(i)));
+    const all = topFolders([...notes, row('Inbox/x.md', at(0))], ['Inbox', ...names]);
+    const first = sessionFolders(null, all, {}, 4);
+    expect(first).toEqual(['F00', 'F01', 'F02', 'F03']);
+    // Picking a chip, or a note written in F03 making it newest, changes nothing.
+    expect(sessionFolders(first, all, { F02: at(0, 23) }, 4)).toBe(first);
+    const newer = all.map((f) => (f.path === 'F03' ? { ...f, last: at(0, 23) } : f));
+    expect(sessionFolders(first, newer, {}, 4)).toBe(first);
+    // A folder opened from All folders goes at the end, and stays after you leave it.
+    const more = sessionFolders(first, all, { F15: at(0, 23) }, 4, 'F15');
+    expect(more).toEqual(['F00', 'F01', 'F02', 'F03', 'F15']);
+    expect(sessionFolders(more, all, {}, 4, '')).toBe(more);
+    // A deleted folder keeps its place (the app shows only folders that exist), so
+    // Undo brings its chip back where it was.
+    const gone = all.filter((f) => f.path !== 'F01');
+    expect(sessionFolders(more, gone, {}, 4)).toBe(more);
+    expect(sessionFolders(more, all, {}, 4)).toBe(more);
+    // With few folders, a new one is added at the end, not in A to Z order.
+    const few = topFolders([row('Work/a.md', at(0))], ['Inbox', 'Work', 'Ideas']);
+    const start = sessionFolders(null, few, {}, 4);
+    expect(start).toEqual(['Ideas', 'Work']);
+    const plus = topFolders([row('Work/a.md', at(0))], ['Inbox', 'Work', 'Ideas', 'Art']);
+    expect(sessionFolders(start, plus, {}, 4, 'Art')).toEqual(['Ideas', 'Work', 'Art']);
   });
 
   it('lays out 2,000 notes and draws only the ones near the screen', () => {
