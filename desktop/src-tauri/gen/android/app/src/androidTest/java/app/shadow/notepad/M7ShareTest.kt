@@ -62,7 +62,8 @@ import java.util.regex.Pattern
  *    Open opens it there.
  * 9. The same page shared again goes into its note in Work/Clients (not a second
  *    note in Inbox); moved to Inbox and undone, it is back in Work/Clients as it was.
- * 10. Closing the sheet while picking leaves the note in Inbox; a folder deleted
+ * 9b. (Not "test10": the runner sorts names, so test10 would run straight after
+ *    test1.) Closing the sheet while picking leaves the note in Inbox; a folder deleted
  *    while the list is up is reported and the note stays put. Dark mode list.
  *
  * Shared files come from Android's external storage provider (a hidden folder in
@@ -556,7 +557,7 @@ class M7ShareTest {
     }
 
     @Test
-    fun test10_closingWhilePickingAndAFolderThatWent() {
+    fun test9b_closingWhilePickingAndAFolderThatWent() {
         holdSheet()
         shareText("Left alone https://example.com/left-alone", "Left alone")
         waitSaved("a link")
