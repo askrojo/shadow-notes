@@ -195,7 +195,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Tools for checking screenshots
-        run: sudo apt-get install -y --no-install-recommends imagemagick > /dev/null
+        run: sudo apt-get update > /dev/null && sudo apt-get install -y --no-install-recommends imagemagick > /dev/null
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 34
