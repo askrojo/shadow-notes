@@ -1153,8 +1153,10 @@ mup() {
 
   # 2. The host peer and the phone's folder, as in M8.
   local peer_dir=/tmp/peer-upgrade
-  rm -rf "$peer_dir" "$peer_dir.state" && mkdir -p "$peer_dir"
+  # The same notes as M8's peer: the old build's M8SyncTest waits for both.
+  rm -rf "$peer_dir" "$peer_dir.state" && mkdir -p "$peer_dir/Work"
   printf 'Written on the computer\n' > "$peer_dir/From the PC.md"
+  printf '## Q1\n\n1. Android app\n2. Sync\n' > "$peer_dir/Work/Plan from the PC.md"
   (cd "$desk/src-tauri" && cargo build -q -p shadow-core --bin peer) > "$out/peer-build.log" 2>&1
   (cd "$desk/src-tauri" && exec cargo run -q -p shadow-core --bin peer -- --dir "$peer_dir" --name "Test PC") > "$out/peer.log" 2> "$out/peer-err.log" &
   local peer_pid=$! code="" port=""
