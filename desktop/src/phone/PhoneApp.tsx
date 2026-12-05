@@ -83,7 +83,7 @@ export default function PhoneApp() {
   const [drawer, setDrawer] = useState(false);
   const [open, setOpen] = useState<Open | null>(null);
   const [panel, setPanel] = useState<Panel | null>(null);
-  /** The panel just closed, kept a moment so it can fade out instead of vanishing. */
+  /** The panel just closed, kept a moment so it can slide away instead of vanishing. */
   const [leaving, setLeaving] = useState<Panel | null>(null);
   const lastPanel = useRef<Panel | null>(null);
   useEffect(() => {
@@ -91,7 +91,7 @@ export default function PhoneApp() {
     lastPanel.current = panel;
     if (!was || was === panel || was === 'sync') return;
     setLeaving(was);
-    const t = window.setTimeout(() => setLeaving((l) => (l === was ? null : l)), 160);
+    const t = window.setTimeout(() => setLeaving((l) => (l === was ? null : l)), 220);
     return () => window.clearTimeout(t);
   }, [panel]);
   /** Screens fade in as they change, but not on the way in: the first screen (and
@@ -699,7 +699,7 @@ export default function PhoneApp() {
       ) : !data ? (
         <div className="ph-list" aria-busy />
       ) : shown.length === 0 ? (
-        <div className="ph-empty ph-swap" data-test="empty" key={`empty:${filter}`}>
+        <div className="ph-empty" data-test="empty" key={`empty:${filter}`}>
           {filter ? (
             <>
               <b>Nothing in {filter} yet</b>
@@ -829,8 +829,9 @@ export default function PhoneApp() {
           }}
         />
       )}
-      {panel === 'folders' && (
+      {(panel === 'folders' || leaving === 'folders') && (
         <FoldersPanel
+          leaving={panel !== 'folders'}
           inboxes={inboxes}
           others={others}
           filter={filter}
@@ -1066,6 +1067,7 @@ function readPicks(): Record<string, number> {
 
 /** Every folder, A to Z with Inbox first, to pick from or search (Rohit's pick for many folders). */
 function FoldersPanel({
+  leaving,
   inboxes,
   others,
   filter,
@@ -1074,6 +1076,7 @@ function FoldersPanel({
   onNew,
   onDelete,
 }: {
+  leaving?: boolean;
   inboxes: FolderInfo[];
   others: FolderInfo[];
   filter: string;
@@ -1085,7 +1088,7 @@ function FoldersPanel({
   const [query, setQuery] = useState('');
   const shown = matchFolders([...inboxes, ...others], query);
   return (
-    <div className="ph-panel" role="dialog" aria-label="All folders" data-test="folders">
+    <div className={`ph-panel${leaving ? ' leaving' : ''}`} role="dialog" aria-label="All folders" data-test={leaving ? undefined : 'folders'} aria-hidden={leaving || undefined}>
       <header className="ph-ebar">
         <button className="ph-icon" aria-label="Back" onClick={onClose}>
           <ArrowLeft />

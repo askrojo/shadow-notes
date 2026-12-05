@@ -104,16 +104,19 @@ html.android body { background: var(--bg); }
 .ph-two .ph-editor .editor-scroll { padding: 12px 40px 96px; }
 
 /* Drawer: opened only from ☰ (never by an edge swipe). */
-.ph-scrim { position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 30; background: rgba(0, 0, 0, 0.38); opacity: 0; pointer-events: none; transition: opacity 0.2s; }
+.ph-scrim { position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 30; background: rgba(0, 0, 0, 0.38); opacity: 0; pointer-events: none; transition: opacity 0.22s cubic-bezier(0.2, 0, 0, 1); }
 .ph-scrim.on { opacity: 1; pointer-events: auto; }
 .ph-scrim.sheet { z-index: 40; }
 .ph-drawer {
   position: absolute; left: 0; top: 0; bottom: 0; z-index: 31; width: min(320px, 86%);
   background: var(--bg); border-radius: 0 22px 22px 0; padding: 18px 12px; overflow-y: auto;
   display: flex; flex-direction: column;
-  transform: translateX(-105%); transition: transform 0.22s ease-out; visibility: hidden;
+  /* Closing, it stays visible until it has slid off, in step with the scrim
+     (it used to vanish at once and leave a grey veil behind). */
+  transform: translateX(-105%); visibility: hidden;
+  transition: transform 0.22s cubic-bezier(0.2, 0, 0, 1), visibility 0s linear 0.22s;
 }
-.ph-drawer.open { transform: none; visibility: visible; box-shadow: 0 0 30px rgba(0, 0, 0, 0.2); }
+.ph-drawer.open { transform: none; visibility: visible; box-shadow: 0 0 30px rgba(0, 0, 0, 0.2); transition: transform 0.22s cubic-bezier(0.2, 0, 0, 1), visibility 0s; }
 .ph-dhead { display: flex; align-items: center; padding: 4px 14px 16px; font-weight: 700; font-size: 18px; }
 .ph-dhead img { width: 30px; height: 30px; border-radius: 7px; }
 .ph-di { min-height: 50px; border-radius: 25px; display: flex; align-items: center; padding: 0 16px; font-size: 15px; font-weight: 500; text-align: left; flex: none; touch-action: manipulation; -webkit-touch-callout: none; }
@@ -275,22 +278,25 @@ html.ime .ph-short .ph-fab { display: none; }
 .ph-flist .ph-empty { flex: none; padding: 40px 24px; }
 .ph-flist .ph-dhint { margin: 12px 16px 4px; }
 
-/* Motion: one short fade-and-rise for whatever comes in (a panel, search, a note),
-   a plain fade for Home coming back and for a folder's list, and a quicker fade
-   out for a panel that closes. Only once the app is up (.ph-motion), so the first
-   screen never blinks. Android 11 (Chrome 83) has no separate translate, so a
-   centred panel has its own keyframes. */
-.ph-motion .ph-panel, .ph-motion .ph-searching, .ph-motion .ph-solo > .ph-editor { animation: ph-enter 0.2s cubic-bezier(0.2, 0, 0, 1) both; }
-.ph-motion .ph-solo > .ph-home, .ph-motion .ph-list[data-test=list], .ph-motion .ph-swap { animation: ph-fade 0.18s ease-out both; }
-.ph-motion .ph-pane-note > .ph-editor { animation: ph-fade 0.16s ease-out both; }
-.ph-panel.leaving, .ph-motion .ph-panel.leaving { animation: ph-leave 0.15s ease-in both; pointer-events: none; }
-.ph-motion.ph-medium .ph-panel, .ph-motion.ph-expanded .ph-panel { animation-name: ph-enter-mid; }
-.ph-motion.ph-medium .ph-panel.leaving, .ph-motion.ph-expanded .ph-panel.leaving { animation-name: ph-leave-mid; }
-@keyframes ph-enter { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
-@keyframes ph-leave { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(8px); } }
-@keyframes ph-enter-mid { from { opacity: 0; transform: translate(-50%, 12px); } to { opacity: 1; transform: translate(-50%, 0); } }
-@keyframes ph-leave-mid { from { opacity: 1; transform: translate(-50%, 0); } to { opacity: 0; transform: translate(-50%, 8px); } }
-@keyframes ph-fade { from { opacity: 0; } to { opacity: 1; } }
+/* Motion (calm, PR E): screens never cross-fade. A panel (All folders, Settings,
+   Trash) is opaque and slides in from the right over a Home that stays still, and
+   slides back out to the right when it closes. Home, a folder's list and the empty
+   state just appear, so nothing is ever half see-through. Only once the app is up
+   (.ph-motion), so the first screen never moves. On wider windows a panel is
+   centred (translateX(-50%)), so its slide starts at the right edge of the window.
+   Android 11 (Chrome 83) has no separate translate property, hence the keyframes. */
+.ph-motion .ph-panel { animation: ph-slide-in 0.24s cubic-bezier(0.2, 0, 0, 1) both; }
+.ph-panel.leaving, .ph-motion .ph-panel.leaving { animation: ph-slide-out 0.2s cubic-bezier(0.3, 0, 1, 1) both; pointer-events: none; box-shadow: -8px 0 24px rgba(0, 0, 0, 0.12); }
+.ph-motion.ph-medium .ph-panel, .ph-motion.ph-expanded .ph-panel { animation-name: ph-slide-in-mid; }
+.ph-motion.ph-medium .ph-panel.leaving, .ph-motion.ph-expanded .ph-panel.leaving { animation-name: ph-slide-out-mid; }
+/* Search and an opened note come in with a short rise, without fading what is behind. */
+.ph-motion .ph-searching, .ph-motion .ph-solo > .ph-editor { animation: ph-rise 0.2s cubic-bezier(0.2, 0, 0, 1) both; }
+@keyframes ph-slide-in { from { transform: translateX(100%); } to { transform: translateX(0); } }
+@keyframes ph-slide-out { from { transform: translateX(0); } to { transform: translateX(100%); } }
+@keyframes ph-slide-in-mid { from { transform: translateX(50vw); } to { transform: translateX(-50%); } }
+@keyframes ph-slide-out-mid { from { transform: translateX(-50%); } to { transform: translateX(50vw); } }
+@keyframes ph-rise { from { transform: translateY(16px); } to { transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) {
-  .ph-motion .ph-panel, .ph-motion .ph-searching, .ph-motion .ph-editor, .ph-motion .ph-home, .ph-motion .ph-list, .ph-motion .ph-swap, .ph-panel.leaving { animation: none !important; }
+  .ph-motion .ph-panel, .ph-motion .ph-searching, .ph-motion .ph-editor, .ph-panel.leaving { animation: none !important; }
+}
 }
