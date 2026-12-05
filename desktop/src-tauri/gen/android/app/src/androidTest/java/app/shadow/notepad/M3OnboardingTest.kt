@@ -68,6 +68,13 @@ class M3OnboardingTest {
         val end = System.currentTimeMillis() + timeout
         while (System.currentTimeMillis() < end) {
             for (s in selectors) device.findObject(s)?.let { return it }
+            // The tablet emulator's Gboard sometimes opens its own Settings over the
+            // picker while the folder name is typed: close it and keep looking.
+            if (device.currentPackageName == "com.google.android.inputmethod.latin") {
+                Log.i(TAG, "Gboard Settings came up in front of the picker: Back")
+                device.pressBack()
+                Thread.sleep(500)
+            }
             Thread.sleep(250)
         }
         shot("missing-${what.replace(Regex("[^A-Za-z0-9]+"), "-")}")
