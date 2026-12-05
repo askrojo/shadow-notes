@@ -665,7 +665,9 @@ mod tests {
         v.delete("a.md").unwrap();
         let id = v.trash().unwrap()[0].id.clone();
         v.delete_forever(&id).unwrap();
-        assert!(fs::read_dir(v.root().join(".trash")).map(|d| d.count()).unwrap_or(0) == 0);
+        // Nothing left but the list of what left the Trash (for a paired phone).
+        let left = fs::read_dir(v.root().join(".trash")).map(|d| d.flatten().filter(|e| e.file_name() != shadow_core::trash::CLEARED).count()).unwrap_or(0);
+        assert_eq!(left, 0);
     }
 
     #[test]

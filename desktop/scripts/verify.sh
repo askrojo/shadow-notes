@@ -784,6 +784,18 @@ m8() {
   else
     fail "end to end with the host peer" "peer.log / peer-folder.log"
   fi
+  # Round 3: the Trash follows. The phone sent a note to Trash, then emptied its
+  # Trash; the peer's copy went from its folder into its Trash, and out again.
+  local tpath left
+  tpath=$(grep -oE "PASS trash emptied path=.*" "$out/device-test.log" | head -n 1 | sed 's/^PASS trash emptied path=//')
+  ls -la "$peer_dir/.trash" > "$out/peer-trash.log" 2>&1
+  cat "$out/peer-trash.log"
+  left=$(find "$peer_dir/.trash" -mindepth 1 -maxdepth 1 ! -name .cleared 2>/dev/null | wc -l)
+  if [ -n "$tpath" ] && [ ! -e "$peer_dir/$tpath" ] && [ "$left" = 0 ] && grep -qF "\"$tpath\"" "$peer_dir/.trash/.cleared"; then
+    pass "Trash follows: the phone deleted \"$tpath\" and emptied its Trash; the peer's copy left its folder and then its Trash"
+  else
+    fail "Trash follows (Empty Trash on the phone empties the peer's)" "path '${tpath:-none}', peer trash items left: $left; see peer-trash.log"
+  fi
   kill "$peer_pid" 2>/dev/null; pkill -f "target/debug/peer" 2>/dev/null
 
   # 5. Plan: dumpsys jobscheduler | grep $PKG shows the job.
