@@ -591,6 +591,9 @@ impl Vault {
 
     /// Notes that these trash items are leaving the Trash for good (or being
     /// restored), so a paired phone removes its copies at the next sync.
+    /// (On Android the notes are reached through the picked folder, store.rs, whose
+    /// Trash is shadow-core's own and notes this itself.)
+    #[cfg(not(target_os = "android"))]
     fn note_cleared(&self, ids: &[String]) {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
         let done = shadow_core::storage::fs::FsStorage::new(&self.root).and_then(|s| shadow_core::trash::note_cleared(&s, ids, now));
@@ -598,6 +601,9 @@ impl Vault {
             eprintln!("shadow notes: couldn't note what left the Trash: {e}");
         }
     }
+
+    #[cfg(target_os = "android")]
+    fn note_cleared(&self, _ids: &[String]) {}
 
     /// Removes folders in the trash that are left empty after a restore.
     fn prune_trash(&self) {
