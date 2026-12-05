@@ -8,8 +8,8 @@
 // it never clears the note in the right pane.
 
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Check, ChevronRight, ExternalLink, Folder, FolderInput, FolderOpen, FolderPlus, Folders, Inbox, Menu, MoreVertical, NotebookText, Plus, RefreshCw, RotateCcw, Search as SearchIcon, Settings, Trash2 } from 'lucide-react';
-import { vault, openLink, isInboxFolder, type HomeData, type HomeRow, type Trashed } from '../vault';
+import { ArrowLeft, Check, ChevronRight, Download, ExternalLink, Folder, FolderInput, FolderOpen, FolderPlus, Folders, Inbox, Menu, MoreVertical, NotebookText, Plus, RefreshCw, RotateCcw, Search as SearchIcon, Settings, Trash2 } from 'lucide-react';
+import { vault, openLink, isInboxFolder, type HomeData, type HomeRow, type Trashed, type Update } from '../vault';
 import { onBack, onShare, onLeave, saveShare, reportFirstRow, reportUi, haptic, mark, appVersion } from '../android';
 import { isAndroid } from '../platform';
 import { chooseTheme, themeChoice, type ThemeChoice } from '../theme';
@@ -1607,6 +1607,38 @@ function SettingsPanel({
   const [theme, setTheme] = useState<ThemeChoice>(() => themeChoice());
   const [version, setVersion] = useState('');
   const [picking, setPicking] = useState(false);
+  // Check for updates: only when tapped (the phone never checks by itself).
+  const [update, setUpdate] = useState<{ step: 'idle' | 'checking' | 'opening' } | { step: 'done'; found: Update } | { step: 'failed'; message: string }>({ step: 'idle' });
+  const checkUpdate = async () => {
+    setUpdate({ step: 'checking' });
+    try {
+      setUpdate({ step: 'done', found: await vault.checkUpdate() });
+    } catch (e) {
+      setUpdate({ step: 'failed', message: String(e) });
+    }
+  };
+  const download = async () => {
+    setUpdate({ step: 'opening' });
+    try {
+      // Opens the new APK's download in the browser; Android installs it over this one.
+      await vault.installUpdate();
+      setUpdate({ step: 'idle' });
+    } catch (e) {
+      setUpdate({ step: 'failed', message: String(e) });
+    }
+  };
+  const updateNote =
+    update.step === 'checking'
+      ? 'Checking…'
+      : update.step === 'opening'
+        ? 'Opening the download…'
+        : update.step === 'failed'
+          ? "Couldn't reach GitHub. Tap to try again."
+          : update.step === 'done'
+            ? update.found.available
+              ? `Version ${update.found.latest} is available`
+              : 'You have the latest version'
+            : 'Asks GitHub for the newest release';
   const loadWhere = useCallback(() => void vault.info().then(setWhere, () => undefined), []);
   useEffect(() => {
     loadWhere();
@@ -1683,6 +1715,26 @@ function SettingsPanel({
               <small data-test="version">{version || '…'}</small>
             </span>
           </div>
+          {update.step === 'done' && update.found.available ? (
+            <div className="ph-li">
+              <span className="tx">
+                Update available
+                <small data-test="update-note">{updateNote}</small>
+              </span>
+              <button className="ph-pill" onClick={() => void download()} data-test="update-download">
+                <Download />
+                Download
+              </button>
+            </div>
+          ) : (
+            <button className="ph-li" onClick={() => void checkUpdate()} disabled={update.step === 'checking' || update.step === 'opening'} data-test="check-update">
+              <span className="tx">
+                Check for updates
+                <small data-test="update-note">{updateNote}</small>
+              </span>
+              <RefreshCw />
+            </button>
+          )}
           <button className="ph-li" onClick={() => void openLink('https://shadownotes.co').catch((e) => say(String(e)))}>
             <span className="tx">
               shadownotes.co

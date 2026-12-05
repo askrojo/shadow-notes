@@ -1,6 +1,8 @@
 package app.shadow.notepad
 
+import android.content.ContentResolver
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -497,7 +499,38 @@ class ShareActivity : ComponentActivity() {
                       else intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
             one?.let { out.add(it) }
         }
-        return out.take(MAX_FILES)
+        return out.filter { fromAnotherApp(it) }.take(MAX_FILES)
+    }
+
+    /**
+     * Only a file another app offers through its own content provider. Never a
+     * file:// path or this app's own provider: copying those would run with this
+     * app's rights, so another app could have its private files (the sync key)
+     * copied into the notes folder.
+     */
+    private fun fromAnotherApp(uri: Uri): Boolean {
+        if (uri.scheme != ContentResolver.SCHEME_CONTENT) {
+            Log.w(TAG, "share: refused a ${uri.scheme} link; only files another app provides are saved")
+            return false
+        }
+        val authority = uri.authority ?: return false
+        if (authority in ownAuthorities || authority == packageName || authority.startsWith("$packageName.")) {
+            Log.w(TAG, "share: refused a file from this app's own storage")
+            return false
+        }
+        return true
+    }
+
+    /** Every content provider this app has (its FileProvider, startup, libraries'). */
+    private val ownAuthorities: Set<String> by lazy {
+        val info = try {
+            packageManager.getPackageInfo(packageName, PackageManager.GET_PROVIDERS)
+        } catch (e: Exception) {
+            null
+        }
+        val listed = info?.providers.orEmpty().flatMap { it.authority.orEmpty().split(';') }.filter { it.isNotBlank() }
+        // The app's own ones are named after it, so they are refused even if the list can't be read.
+        (listed + "$packageName.fileprovider").toSet()
     }
 
     companion object {

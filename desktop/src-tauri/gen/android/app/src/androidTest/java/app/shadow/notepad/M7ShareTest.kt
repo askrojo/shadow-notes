@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Handler
 import android.provider.DocumentsContract
 import android.os.Looper
+import android.os.StrictMode
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.FileProvider
@@ -54,7 +55,11 @@ import java.util.regex.Pattern
  * 5. A 200 MB video: copied off the main thread (the main thread's longest stall
  *    is measured), byte for byte.
  *
- * Shared files come from the app's own FileProvider, as another app's would.
+ * 7. Files from the app's own storage (a file:// path, its own FileProvider) are
+ *    refused: only files another app provides are copied.
+ *
+ * Shared files come from Android's external storage provider (a hidden folder in
+ * the granted tree), as another app's would.
  * Screenshots go to /data/local/tmp/shadow-m7/ (verify.sh pulls them).
  */
 @RunWith(AndroidJUnit4::class)
@@ -110,12 +115,12 @@ class M7ShareTest {
     /** Every file under the notes folder (not Trash or in-flight saves), sorted. */
     private fun files(): List<String> =
         sh("find $root -type f").lines().map { it.trim().removePrefix("$root/") }
-            .filter { it.isNotEmpty() && !it.startsWith(".trash") && !it.startsWith(".shadow-tmp") }.sorted()
+            .filter { it.isNotEmpty() && !it.startsWith(".trash") && !it.startsWith(".shadow-tmp") && !it.startsWith(SHARED) }.sorted()
 
     // Through the granted folder: the test's shell commands get no shell, so a name
     // with a space can't be quoted for them.
     private fun doc(path: String): Uri =
-        DocumentsContract.buildDocumentUriUsingTree(FolderGrant.tree(ctx)!!, "primary:Documents/Shadow/$path")
+        DocumentsContract.buildDocumentUriUsingTree(FolderGrant.tree(ctx)!!, "primary:Documents/Shadow" + if (path.isEmpty()) "" else "/$path")
 
     private fun read(path: String): String = try {
         ctx.contentResolver.openInputStream(doc(path))!!.use { it.readBytes().toString(Charsets.UTF_8) }
@@ -156,8 +161,29 @@ class M7ShareTest {
         putExtra(Intent.EXTRA_SUBJECT, subject)
     }
 
-    /** A file in the app's cache, as a content:// link another app would hand over. */
-    private fun provided(file: File): Uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
+    /**
+     * A file as another app would hand it over: a content:// link from another app's
+     * provider (Android's external storage provider), not this app's own, which the
+     * share sheet refuses. It sits in a hidden folder of the granted tree.
+     */
+    private fun provided(file: File): Uri {
+        val r = ctx.contentResolver
+        val dir = doc(SHARED)
+        val there = r.query(dir, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID), null, null, null)?.use { it.moveToFirst() } ?: false
+        if (!there) DocumentsContract.createDocument(r, doc(""), DocumentsContract.Document.MIME_TYPE_DIR, SHARED)
+        try {
+            DocumentsContract.deleteDocument(r, doc("$SHARED/${file.name}"))
+        } catch (e: Exception) {
+            // Not there yet.
+        }
+        val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "application/octet-stream"
+        val uri = DocumentsContract.createDocument(r, dir, mime, file.name)!!
+        r.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out, 1 shl 20) } }
+        return uri
+    }
+
+    /** A file in the app's own cache, through the app's own FileProvider. */
+    private fun ownProvided(file: File): Uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
 
     private fun picture(name: String, color: Int): File {
         val dir = File(ctx.cacheDir, "m7").apply { mkdirs() }
@@ -375,6 +401,7 @@ class M7ShareTest {
         waitSheetGone()
         big.delete()
         DocumentsContract.deleteDocument(ctx.contentResolver, doc(path))
+        DocumentsContract.deleteDocument(ctx.contentResolver, doc("$SHARED/Big video.mp4"))
     }
 
     @Test
@@ -387,8 +414,46 @@ class M7ShareTest {
         Log.i(TAG, "PASS the saved sheet closed by itself (${SystemClock.elapsedRealtime() - shown} ms after the test saw it)")
     }
 
+    @Test
+    fun test7_refusesTheAppsOwnFiles() {
+        holdSheet()
+        // A private file of the app's, as the sync key is.
+        val secret = File(ctx.filesDir, "m7-private.txt").apply { writeText("not for the notes folder") }
+        val cached = File(File(ctx.cacheDir, "m7").apply { mkdirs() }, "m7-cached.txt").apply { writeText("not either") }
+        // A harmful app turns off Android's file:// check in its own process; so does this test.
+        val policy = StrictMode.getVmPolicy()
+        StrictMode.setVmPolicy(StrictMode.VmPolicy.Builder().build())
+        sh("logcat -c")
+        try {
+            share {
+                action = Intent.ACTION_SEND_MULTIPLE
+                type = "*/*"
+                val uris = arrayListOf(Uri.fromFile(secret), ownProvided(cached))
+                putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                putExtra(Intent.EXTRA_TEXT, "Refused files https://example.com/refused")
+                putExtra(Intent.EXTRA_SUBJECT, "Refused files")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            waitSaved("a link with two of the app's own files")
+        } finally {
+            StrictMode.setVmPolicy(policy)
+        }
+        val got = files()
+        assertTrue("an app-private file was copied: $got", got.none { it.contains("m7-private") || it.contains("m7-cached") })
+        val note = got.firstOrNull { it.startsWith("Inbox/Refused files") } ?: run { fail("the link was not saved: $got"); "" }
+        assertTrue("the note links a refused file: ${read(note)}", !read(note).contains("m7-"))
+        val log = sh("logcat -d -s shadow-share:W")
+        assertTrue("no refusal logged: $log", log.contains("refused a file link") && log.contains("refused a file from this app's own storage"))
+        Log.i(TAG, "PASS refused the app's own files: a file:// path and the app's FileProvider; only the link was saved ($note)")
+        waitSheetGone()
+        secret.delete()
+        cached.delete()
+    }
+
     companion object {
         const val TAG = "shadow-m7"
+        /** The hidden folder the test's "other app" shares files from (sync and the app skip hidden names). */
+        const val SHARED = ".m7-share"
         const val SHOTS = "/data/local/tmp/shadow-m7"
     }
 }

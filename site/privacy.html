@@ -97,7 +97,7 @@
   <main class="wrap">
     <article>
       <h1>Privacy policy</h1>
-      <p class="updated">Effective 4 December 2026</p>
+      <p class="updated">Effective 5 December 2026</p>
 
       <div class="summary">
         <p><strong>shadow notes collects no data.</strong> Your notes are files in a folder on your own device. They are never sent to us or to any cloud, and copied only between devices you pair yourself, encrypted, over your own network. There is no account, no analytics, no advertising and no tracking.</p>
@@ -111,18 +111,19 @@
       <p>Uninstalling the app removes its private storage. Your notes folder stays where it is, so your notes are not lost.</p>
 
       <h2>Wi-Fi sync between your devices</h2>
-      <p>If you pair two of your devices (by scanning a QR code or typing a short code), they copy notes directly to each other over your local network or hotspot. The connection is encrypted end to end with keys that only the paired devices hold. Nothing passes through a server, and we cannot see it. To find each other, the devices announce themselves on your local network; the announcement contains a device name and no note content.</p>
+      <p>If you pair two of your devices (by scanning a QR code or typing a short code), they copy notes directly to each other over your local network or hotspot. The connection is encrypted end to end with keys that only the paired devices hold. Nothing passes through a server, and we cannot see it. To find each other, the devices announce themselves on your local network; the announcement contains the device's name (for example the phone model), an identifier for the device, and no note content.</p>
       <p>Sync is off until you pair a device, and you can unpair at any time.</p>
 
       <h2>Sharing into shadow notes</h2>
-      <p>When you share a page, text or a picture to shadow notes from another app, it is saved as a note in your folder. On Android it is not sent anywhere.</p>
+      <p>When you share a page, text or a picture to shadow notes from another app, it is saved as a note in your folder. If you share a link on Android and the app you shared from gives it no title, shadow notes fetches the start of that page once, directly from the website, to read its title. That website sees your phone's IP address, as it would if you opened the link. Nothing you share is sent anywhere else. shadow notes only saves files that the sharing app offers. It never copies its own private files, such as the keys for paired devices.</p>
 
       <h2>When the app goes online</h2>
-      <p>shadow notes works fully offline. It only connects to the internet in these cases, each started by you or by a setting you control:</p>
+      <p>shadow notes works fully offline. It only connects to the internet in these cases:</p>
       <ul>
-        <li><strong>Link cards.</strong> If link cards are on (on Android they are off unless you turn them on), the app fetches the title and picture of a web page you linked in a note, directly from that website, as a browser would. That website sees your device's IP address, as it would if you visited it.</li>
+        <li><strong>Link cards.</strong> On Windows link cards are on; on Android they are off unless you turn them on in Settings. When they are on, the app fetches the title and picture of a web page you linked in a note, directly from that website, as a browser would. That website sees your device's IP address, as it would if you visited it.</li>
         <li><strong>Saving from the browser extension</strong> (Windows). To save a picture or video you chose, the Windows app downloads it from the site it is on.</li>
-        <li><strong>Check for updates</strong> (Windows). The app asks GitHub for the latest release. GitHub sees your IP address. The Android app does not check for updates itself.</li>
+        <li><strong>Sharing a link</strong> (Android). To read the title of a shared link that came without one, as described above.</li>
+        <li><strong>Check for updates.</strong> The app asks GitHub for the latest release, and GitHub sees your IP address. On Windows this happens a few seconds after the app starts and whenever you choose Check for updates. On Android it happens only when you tap Check for updates in Settings. Downloading an update on Android opens the release page's download in your browser.</li>
       </ul>
       <p>Those requests go straight to the website or to GitHub. None of them goes to us.</p>
 

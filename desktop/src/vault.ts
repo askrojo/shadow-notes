@@ -426,6 +426,9 @@ export function memoryVault(
     },
     checkUpdate: async () => {
       await new Promise((r) => setTimeout(r, 600));
+      // Tests set window.__shadowUpdate to a newer version to see an update offered.
+      const latest = (window as unknown as { __shadowUpdate?: string }).__shadowUpdate;
+      if (latest) return { current: '1.1.0', latest, available: true, url: `https://github.com/askrojo/shadow-notes/releases/download/v${latest}/shadow-notes.apk`, size: 1 };
       return { current: '1.1.0', latest: '1.1.0', available: false, url: null, size: 0 };
     },
     installUpdate: async () => {

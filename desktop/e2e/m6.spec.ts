@@ -217,3 +217,18 @@ test('theme: System, Light and Dark, remembered', async ({ page }) => {
   await expect(page.locator('html')).not.toHaveAttribute('data-theme', /./);
   expect(await page.evaluate(() => localStorage.getItem('shadow.theme'))).toBeNull();
 });
+
+test('Check for updates: tapped only, says when the app is up to date or offers the download', async ({ page }) => {
+  await openHome(page);
+  await fromDrawer(page, 'Settings');
+  const settings = page.locator('[data-test=settings]');
+  await expect(settings.locator('[data-test=update-note]')).toHaveText('Asks GitHub for the newest release');
+  await settings.locator('[data-test=check-update]').click();
+  await expect(settings.locator('[data-test=update-note]')).toHaveText('You have the latest version');
+  await shot(page, 'update-latest');
+  await page.evaluate(() => ((window as unknown as { __shadowUpdate?: string }).__shadowUpdate = '9.9.9'));
+  await settings.locator('[data-test=check-update]').click();
+  await expect(settings.locator('[data-test=update-note]')).toHaveText('Version 9.9.9 is available');
+  await expect(settings.locator('[data-test=update-download]')).toBeVisible();
+  await shot(page, 'update-available');
+});
