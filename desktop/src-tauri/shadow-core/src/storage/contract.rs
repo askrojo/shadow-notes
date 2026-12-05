@@ -476,6 +476,14 @@ fn folder_delete_moves_its_notes_to_trash(s: &dyn Storage) -> Outcome {
         notes.delete_folder("Work/Plan.md", now()).is_err(),
         "delete_folder took a note"
     );
+    if s.stat("Inbox").ok().flatten().is_none() {
+        ok(notes.create_folder("", "Inbox"), "create Inbox")?;
+    }
+    ensure!(
+        notes.delete_folder("Inbox", now()).is_err() && notes.delete_folder("inbox", now()).is_err(),
+        "delete_folder took the Inbox"
+    );
+    ensure!(s.stat("Inbox").ok().flatten().is_some_and(|e| e.is_dir), "the Inbox is gone");
     Ok(())
 }
 

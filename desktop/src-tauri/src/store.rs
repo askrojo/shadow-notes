@@ -448,6 +448,9 @@ impl Folder for StoreFolder {
         if rel.is_empty() {
             return Err("cannot delete the notes folder".into());
         }
+        if names::is_inbox(rel) && self.s().stat(rel).ok().flatten().is_some_and(|e| e.is_dir) {
+            return Err(names::INBOX_STAYS.into());
+        }
         trash::trash(self.s(), rel, Stamp::now().ms).map(|_| ()).map_err(err)
     }
 
@@ -723,6 +726,19 @@ mod tests {
         assert!(!f.discard("Inbox").unwrap());
         let d = f.create_folder("", "New folder").unwrap();
         assert!(f.discard(&d).unwrap());
+    }
+
+    #[test]
+    fn inbox_cannot_be_deleted_but_what_is_in_it_can() {
+        let (_d, f, _) = folder();
+        f.create_folder("", "Inbox").unwrap();
+        let n = f.create_note("Inbox", "Saved page").unwrap();
+        assert_eq!(f.delete("Inbox").unwrap_err(), "Inbox can't be deleted");
+        assert!(f.trash().unwrap().is_empty());
+        f.delete(&n).unwrap();
+        f.create_folder("", "Work").unwrap();
+        f.create_folder("Work", "Inbox").unwrap();
+        f.delete("Work/Inbox").unwrap();
     }
 
     #[test]

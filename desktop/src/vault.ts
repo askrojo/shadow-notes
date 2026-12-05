@@ -354,6 +354,7 @@ export function memoryVault(
       return hits.slice(0, 50).map(({ inTitle: _i, ...h }) => h);
     },
     remove: async (p) => {
+      if (isInboxFolder(p) && folders.has(p)) throw new Error("Inbox can't be deleted");
       const id = `${Date.now()}/${p.split('/').pop()}`;
       trashed.set(id, { id, original: p, kind: files.has(p) ? 'note' : 'folder', deletedAt: Date.now() });
       move(p, `.trash/${id}`);
@@ -715,6 +716,9 @@ export function parentOf(path: string): string {
   const i = path.lastIndexOf('/');
   return i < 0 ? '' : path.slice(0, i);
 }
+
+/** The Inbox at the top of the notes folder. Shared pages and highlights land there, so it can't be deleted. */
+export const isInboxFolder = (path: string) => /^inbox\/?$/i.test(path);
 
 export function titleOf(path: string): string {
   return (path.split('/').pop() ?? path).replace(/\.md$/i, '');
