@@ -169,7 +169,12 @@ class M7ShareTest {
     private fun provided(file: File): Uri {
         val r = ctx.contentResolver
         val dir = doc(SHARED)
-        val there = r.query(dir, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID), null, null, null)?.use { it.moveToFirst() } ?: false
+        // A missing document throws here (FileNotFoundException over the binder) rather than returning nothing.
+        val there = try {
+            r.query(dir, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID), null, null, null)?.use { it.moveToFirst() } ?: false
+        } catch (e: Exception) {
+            false
+        }
         if (!there) DocumentsContract.createDocument(r, doc(""), DocumentsContract.Document.MIME_TYPE_DIR, SHARED)
         try {
             DocumentsContract.deleteDocument(r, doc("$SHARED/${file.name}"))
