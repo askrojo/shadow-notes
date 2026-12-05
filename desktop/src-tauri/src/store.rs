@@ -126,6 +126,38 @@ impl StoreFolder {
         })
     }
 
+    /// After a move from folder `old_parent` into `new_parent`, fixes the picture
+    /// and file links of every note that moved (the Windows app's `after_move`):
+    /// they are relative, so another folder depth breaks them.
+    fn after_move(&self, old_parent: &str, new_parent: &str, to: &str) {
+        if old_parent.split('/').filter(|p| !p.is_empty()).count() == new_parent.split('/').filter(|p| !p.is_empty()).count() {
+            return;
+        }
+        let mut moved = Vec::new();
+        if home::is_note(to) {
+            moved.push(to.to_string());
+        } else if let Ok(tree) = self.list_tree(to) {
+            fn notes(t: &[Entry], out: &mut Vec<String>) {
+                for e in t {
+                    if e.kind == Kind::Note {
+                        out.push(e.path.clone());
+                    }
+                    notes(&e.children, out);
+                }
+            }
+            notes(&tree, &mut moved);
+        }
+        let was = join(old_parent, split(to).1);
+        for note in moved {
+            let old_note = format!("{was}{}", &note[to.len()..]);
+            let (old_dir, new_dir) = (split(&old_note).0, split(&note).0);
+            let Ok(text) = self.read_text(&note) else { continue };
+            if let Some(fixed) = shadow_core::links::rebase(&text, old_dir, new_dir) {
+                let _ = write::save(self.s(), &note, fixed.as_bytes());
+            }
+        }
+    }
+
     fn s(&self) -> &dyn Storage {
         self.inner.s.as_ref()
     }
@@ -447,7 +479,9 @@ impl Folder for StoreFolder {
         if self.names_in(folder)?.iter().any(|n| names::same_name(n, name)) {
             return Err(format!("\"{name}\" already exists there"));
         }
-        self.s().move_to(rel, folder).map_err(err)
+        let to = self.s().move_to(rel, folder).map_err(err)?;
+        self.after_move(dir, folder, &to);
+        Ok(to)
     }
 
     /// Every word in the title or the text, from the search index (plan M6): brought
@@ -705,6 +739,27 @@ mod tests {
         assert!(f.read_note(".trash/x.md").is_err());
         assert!(f.read_note("../x.md").is_err());
         assert_eq!(f.search("milk", 10).unwrap()[0].path, "Work/Shopping.md");
+    }
+
+    #[test]
+    fn moving_to_another_depth_keeps_picture_links_working() {
+        let (_d, f, _) = folder();
+        f.create_folder("", "Inbox").unwrap();
+        let w = f.create_folder("", "Work").unwrap();
+        let deep = f.create_folder(&w, "Deep").unwrap();
+        let p = f.create_note("Inbox", "Snap").unwrap();
+        f.write_note(&p, "![a](<../Attachments/2026-12/a b.png>)\n", None).unwrap();
+        let q = f.move_to(&p, &w).unwrap();
+        assert_eq!(f.read_note(&q).unwrap(), "![a](<../Attachments/2026-12/a b.png>)\n", "same depth: untouched");
+        let r = f.move_to(&q, &deep).unwrap();
+        assert_eq!(f.read_note(&r).unwrap(), "![a](<../../Attachments/2026-12/a b.png>)\n");
+        // A folder moving down a level takes its notes' links with it.
+        let x = f.create_folder("", "Trip").unwrap();
+        let n = f.create_note(&x, "Day 1").unwrap();
+        f.write_note(&n, "![p](../Attachments/2026-12/p.png)", None).unwrap();
+        let moved = f.move_to(&x, &w).unwrap();
+        assert_eq!(moved, "Work/Trip");
+        assert_eq!(f.read_note("Work/Trip/Day 1.md").unwrap(), "![p](../../Attachments/2026-12/p.png)");
     }
 
     #[test]

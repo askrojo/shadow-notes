@@ -28,7 +28,7 @@ use crate::storage::{ensure_dirs, join, split as split_path, Error, Result, Stor
 use crate::time::Stamp;
 
 pub const INBOX: &str = "Inbox";
-pub const ATTACHMENTS: &str = "Attachments";
+pub const ATTACHMENTS: &str = crate::links::ATTACHMENTS;
 /// The biggest file a share copies in: the Windows app's limit for attachments.
 pub const MAX_FILE_BYTES: u64 = 200 * 1024 * 1024;
 
@@ -62,6 +62,9 @@ pub struct Saved {
     pub skipped: usize,
     /// The page's address, cleaned (empty if none was shared).
     pub url: String,
+    /// Where the note was when this share added to it, if it has been moved since
+    /// from the share sheet: [`undo`] puts it back there.
+    pub origin: Option<String>,
 }
 
 /// Splits shared text into the words and the page they came from. The page is a
@@ -407,22 +410,7 @@ fn squash(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
 }
 
-/// A link from a note in `from_dir` to `rel` (both inside the notes folder), as
-/// the Windows app writes it: `../Attachments/2026-12/a.png`, in `<>` when it has
-/// spaces or brackets.
-pub fn link_to(from_dir: &str, rel: &str) -> String {
-    let from: Vec<&str> = from_dir.split('/').filter(|p| !p.is_empty()).collect();
-    let to: Vec<&str> = rel.split('/').filter(|p| !p.is_empty()).collect();
-    let common = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
-    let mut parts: Vec<&str> = vec![".."; from.len() - common];
-    parts.extend(&to[common..]);
-    let link = parts.join("/");
-    if link.contains([' ', '(', ')', '<', '>']) {
-        format!("<{}>", link.replace('<', "%3C").replace('>', "%3E"))
-    } else {
-        link
-    }
-}
+pub use crate::links::link_to;
 
 /// A file's line in the note: `![name](link)` for pictures, videos and sound
 /// (the app shows them), `[name](link)` for anything else.
@@ -466,32 +454,61 @@ pub fn attachment_slot(s: &dyn Storage, name: &str, now: Stamp) -> Result<String
     Ok(join(&folder, &got))
 }
 
-/// The Inbox note the page's earlier shares went into: the one changed last.
+/// Folders a share never looks in or files into: hidden ones (`.trash`), the
+/// pictures folder and other tools' folders.
+fn skipped_dir(name: &str) -> bool {
+    name.starts_with('.') || name.eq_ignore_ascii_case(ATTACHMENTS) || name == "node_modules"
+}
+
+/// The most notes [`find_note`] reads before it gives up and starts a new note:
+/// on Android each read is a call to the folder's app, so a big notes folder
+/// would otherwise hold the share sheet up.
+const FIND_READS: usize = 600;
+
+/// Every note under `dir` (hidden folders, Attachments and node_modules left
+/// out), as (path, last change).
+fn all_notes<S: Storage>(notes: &Notes<S>, dir: &str, out: &mut Vec<(String, i64)>) -> Result<()> {
+    let entries = match notes.list(dir) {
+        Ok(e) => e,
+        Err(Error::NotFound(_)) => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    for e in entries {
+        if e.is_dir {
+            if !skipped_dir(&e.name) {
+                all_notes(notes, &join(dir, &e.name), out)?;
+            }
+        } else if e.name.to_lowercase().ends_with(".md") {
+            out.push((join(dir, &e.name), e.modified_ms));
+        }
+    }
+    Ok(())
+}
+
+/// The note the page's earlier shares went into, wherever it is now (moved to
+/// Work, say), as the Windows app looks for it: the one changed last. Notes are
+/// read newest first, so the first match is the answer and a page saved lately
+/// is found after a few reads.
 fn find_note<S: Storage>(notes: &Notes<S>, url: &str) -> Result<Option<(String, String)>> {
     if url.is_empty() {
         return Ok(None);
     }
-    let entries = match notes.list(INBOX) {
-        Ok(e) => e,
-        Err(Error::NotFound(_)) => return Ok(None),
-        Err(e) => return Err(e),
-    };
-    let mut best: Option<(i64, String, String)> = None;
-    for e in entries {
-        if e.is_dir || !e.name.to_lowercase().ends_with(".md") {
-            continue;
-        }
-        let path = join(INBOX, &e.name);
+    let mut all = Vec::new();
+    all_notes(notes, "", &mut all)?;
+    // Newest first; on a tie, Inbox first, then by path, so the answer is stable.
+    all.sort_by(|a, b| {
+        b.1.cmp(&a.1)
+            .then_with(|| (!a.0.starts_with(&format!("{INBOX}/"))).cmp(&!b.0.starts_with(&format!("{INBOX}/"))))
+            .then_with(|| a.0.cmp(&b.0))
+    });
+    for (path, _) in all.into_iter().take(FIND_READS) {
         let Ok(bytes) = notes.read(&path) else { continue };
         let text = String::from_utf8_lossy(&bytes).into_owned();
-        if !text.lines().any(|l| is_source_for(l, url)) {
-            continue;
-        }
-        if best.as_ref().is_none_or(|b| e.modified_ms > b.0) {
-            best = Some((e.modified_ms, path, text));
+        if text.lines().any(|l| is_source_for(l, url)) {
+            return Ok(Some((path, text)));
         }
     }
-    Ok(best.map(|(_, p, t)| (p, t)))
+    Ok(None)
 }
 
 /// Saves a share: `text` and `subject` as another app handed them over, and the
@@ -578,7 +595,8 @@ pub fn save_with_page<S: Storage>(
 }
 
 /// Takes a share back: the files it copied in go, and so does a note it made; a
-/// note it added to gets its old text back. Missing files are not an error.
+/// note it added to gets its old text back, in the folder it was in before the
+/// share sheet moved it. Missing files are not an error.
 pub fn undo<S: Storage>(notes: &Notes<S>, saved: Option<&Saved>, files: &[String]) -> Result<()> {
     let s = notes.storage();
     let gone = |r: Result<()>| match r {
@@ -589,7 +607,17 @@ pub fn undo<S: Storage>(notes: &Notes<S>, saved: Option<&Saved>, files: &[String
         if saved.created {
             gone(s.delete(&saved.note))?;
         } else if let Some(before) = &saved.before {
-            notes.save(&saved.note, before.as_bytes())?;
+            let mut at = saved.note.clone();
+            if let Some(origin) = saved.origin.as_deref().filter(|o| *o != at) {
+                let (dir, name) = split_path(origin);
+                at = move_into(notes, &at, dir)?;
+                if split_path(&at).1 != name {
+                    if let Ok(got) = s.rename(&at, name) {
+                        at = join(dir, &got);
+                    }
+                }
+            }
+            notes.save(&at, before.as_bytes())?;
         }
     }
     for f in files {
@@ -598,6 +626,122 @@ pub fn undo<S: Storage>(notes: &Notes<S>, saved: Option<&Saved>, files: &[String
         }
     }
     Ok(())
+}
+
+/// A folder the share sheet offers: its path, how many notes are directly in it,
+/// and when the newest of them changed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Folder {
+    pub path: String,
+    pub notes: usize,
+    pub newest_ms: i64,
+}
+
+fn walk_folders<S: Storage>(notes: &Notes<S>, dir: &str, out: &mut Vec<Folder>) -> Result<()> {
+    let entries = match notes.list(dir) {
+        Ok(e) => e,
+        Err(Error::NotFound(_)) => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    let mut here = Folder { path: dir.to_string(), notes: 0, newest_ms: 0 };
+    let mut subs = Vec::new();
+    for e in entries {
+        if e.is_dir {
+            if !skipped_dir(&e.name) {
+                subs.push(join(dir, &e.name));
+            }
+        } else if e.name.to_lowercase().ends_with(".md") {
+            here.notes += 1;
+            here.newest_ms = here.newest_ms.max(e.modified_ms);
+        }
+    }
+    if !dir.is_empty() {
+        out.push(here);
+    }
+    for sub in subs {
+        walk_folders(notes, &sub, out)?;
+    }
+    Ok(())
+}
+
+/// Every folder a share can go into: Inbox first (even before it exists), then the
+/// ones with the newest notes. Not the top of the notes folder, hidden folders,
+/// Attachments or node_modules.
+pub fn folders<S: Storage>(notes: &Notes<S>) -> Result<Vec<Folder>> {
+    let mut out = Vec::new();
+    walk_folders(notes, "", &mut out)?;
+    if !out.iter().any(|f| names::is_inbox(&f.path)) {
+        out.push(Folder { path: INBOX.to_string(), notes: 0, newest_ms: 0 });
+    }
+    out.sort_by(|a, b| {
+        (!names::is_inbox(&a.path))
+            .cmp(&!names::is_inbox(&b.path))
+            .then_with(|| b.newest_ms.cmp(&a.newest_ms))
+            .then_with(|| a.path.to_lowercase().cmp(&b.path.to_lowercase()))
+    });
+    Ok(out)
+}
+
+/// Moves a saved note into `folder` from the share sheet. Returns its new path.
+/// The folder must exist (a folder deleted meanwhile is [`Error::NotFound`]) and
+/// be one [`folders`] offers. A note of the same name there makes this one
+/// `Title (2).md`. Links to its pictures are rewritten for the new folder depth.
+/// The move is a move (not a copy and a delete), so sync sees a rename.
+pub fn move_saved<S: Storage>(notes: &Notes<S>, note: &str, folder: &str) -> Result<String> {
+    if folder.is_empty() || folder.split('/').any(skipped_dir) {
+        return Err(Error::Invalid(format!("a share can't go into {folder:?}")));
+    }
+    move_into(notes, note, folder)
+}
+
+fn move_into<S: Storage>(notes: &Notes<S>, note: &str, folder: &str) -> Result<String> {
+    let s = notes.storage();
+    let (old_dir, name) = split_path(note);
+    let text = String::from_utf8_lossy(&notes.read(note)?).into_owned();
+    if !folder.is_empty() {
+        // Looked up in its parent's listing, not with stat: on Android, asking for a
+        // folder deleted a moment ago throws ("Failed to determine if ... is child")
+        // instead of answering "not there".
+        let (parent, leaf) = split_path(folder);
+        let there = s.list(parent).ok().is_some_and(|l| l.iter().any(|e| e.is_dir && e.name == leaf));
+        if !there {
+            return Err(Error::NotFound(folder.to_string()));
+        }
+    }
+    if old_dir == folder {
+        return Ok(note.to_string());
+    }
+    // Android's folder provider can still list a folder deleted a moment ago in its
+    // parent, then fail on the folder itself: that is a folder that's gone too.
+    let there: Vec<String> = match s.list(folder) {
+        Ok(l) => l.into_iter().map(|e| e.name).collect(),
+        Err(_) => return Err(Error::NotFound(folder.to_string())),
+    };
+    let mut moving = note.to_string();
+    if there.iter().any(|t| names::same_name(t, name)) {
+        let here: Vec<String> = s.list(old_dir)?.into_iter().map(|e| e.name).filter(|n| !names::same_name(n, name)).collect();
+        let stem = name.strip_suffix(names::NOTE_EXT).unwrap_or(name);
+        let free = names::unique_name(there.iter().chain(here.iter()).map(String::as_str), stem, names::NOTE_EXT);
+        let got = s.rename(note, &free)?;
+        moving = join(old_dir, &got);
+    }
+    let moved = match s.move_to(&moving, folder) {
+        Ok(p) => p,
+        Err(e) => {
+            if moving != note {
+                let _ = s.rename(&moving, name);
+            }
+            // The folder went while we looked (Android's provider can still list it,
+            // and then fails the move with "Missing file"): say so plainly.
+            let missing = matches!(e, Error::NotFound(_)) || e.to_string().contains("Missing file") || e.to_string().contains("FileNotFoundException");
+            let still = !missing && matches!(s.stat(folder), Ok(Some(d)) if d.is_dir);
+            return Err(if still { e } else { Error::NotFound(folder.to_string()) });
+        }
+    };
+    if let Some(fixed) = crate::links::rebase(&text, old_dir, folder) {
+        notes.save(&moved, fixed.as_bytes())?;
+    }
+    Ok(moved)
 }
 
 #[cfg(test)]
@@ -717,6 +861,92 @@ mod tests {
         assert_eq!(read(&n, &first.note), before);
         // Undoing twice, or a file that's already gone, is fine.
         undo(&n, None, &[f]).unwrap();
+    }
+
+    #[test]
+    fn a_page_saved_before_is_found_in_whatever_folder_its_note_moved_to() {
+        let (_d, n) = open();
+        let first = save(&n, "One https://a.com/p", "Page", &[], now()).unwrap();
+        n.create_folder("", "Work").unwrap();
+        n.create_folder("Work", "Clients").unwrap();
+        let moved = move_saved(&n, &first.note, "Work/Clients").unwrap();
+        assert_eq!(moved, "Work/Clients/Page.md");
+        let again = save(&n, "Two https://a.com/p", "Page", &[], now()).unwrap();
+        assert!(!again.created);
+        assert_eq!(again.note, "Work/Clients/Page.md");
+        assert!(read(&n, &again.note).contains("One") && read(&n, &again.note).contains("Two"));
+        assert!(n.list(INBOX).unwrap().is_empty(), "no second note in Inbox");
+        // A note in the trash or in Attachments is not the page's note.
+        n.delete_note(&again.note, now()).unwrap();
+        let third = save(&n, "Three https://a.com/p", "Page", &[], now()).unwrap();
+        assert!(third.created);
+        assert_eq!(third.note, "Inbox/Page.md");
+    }
+
+    #[test]
+    fn moving_a_share_fixes_its_picture_links_and_never_overwrites() {
+        let (_d, n) = open();
+        let f = attachment_slot(n.storage(), "a b.png", now()).unwrap();
+        let s = save(&n, "", "Snap", &[Attached { path: f.clone(), kind: "image".into() }], now()).unwrap();
+        n.create_folder("", "Work").unwrap();
+        n.create_folder("Work", "Deep").unwrap();
+        let deep = move_saved(&n, &s.note, "Work/Deep").unwrap();
+        assert_eq!(read(&n, &deep), "![a b](<../../Attachments/2026-12/a b.png>)\n");
+        let top = move_saved(&n, &deep, "Work").unwrap();
+        assert_eq!(read(&n, &top), "![a b](<../Attachments/2026-12/a b.png>)\n");
+        assert_eq!(move_saved(&n, &top, "Work").unwrap(), top, "already there");
+
+        // The same name in the folder: this one becomes "Snap (2)".
+        let other = save(&n, "", "Snap", &[Attached { path: f, kind: "image".into() }], now()).unwrap();
+        assert_eq!(other.note, "Inbox/Snap.md");
+        let second = move_saved(&n, &other.note, "Work").unwrap();
+        assert_eq!(second, "Work/Snap (2).md");
+        assert_eq!(read(&n, "Work/Snap.md"), "![a b](<../Attachments/2026-12/a b.png>)\n");
+
+        // Folders it can't go into, and one that's gone: the note stays put.
+        let left = save(&n, "Left https://b.com", "Left", &[], now()).unwrap();
+        for bad in ["", ".trash", "Attachments", "Attachments/2026-12", "Work/.hidden"] {
+            assert!(move_saved(&n, &left.note, bad).is_err(), "{bad}");
+        }
+        assert!(matches!(move_saved(&n, &left.note, "Gone"), Err(Error::NotFound(_))));
+        assert_eq!(n.storage().stat(&left.note).unwrap().map(|e| e.is_dir), Some(false));
+    }
+
+    #[test]
+    fn undo_after_a_move_puts_an_added_to_note_back_where_it_was() {
+        let (_d, n) = open();
+        n.create_folder("", "Work").unwrap();
+        let first = save(&n, "One https://a.com/p", "Page", &[], now()).unwrap();
+        let before = read(&n, &first.note);
+        let second = save(&n, "Two https://a.com/p", "Page", &[], now()).unwrap();
+        let moved = move_saved(&n, &second.note, "Work").unwrap();
+        let undone = Saved { note: moved.clone(), origin: Some(second.note.clone()), ..second.clone() };
+        undo(&n, Some(&undone), &[]).unwrap();
+        assert_eq!(read(&n, &first.note), before);
+        assert_eq!(n.storage().stat(&moved).unwrap(), None);
+
+        // A new note that was moved is simply removed.
+        let made = save(&n, "New https://c.com", "New", &[], now()).unwrap();
+        let there = move_saved(&n, &made.note, "Work").unwrap();
+        undo(&n, Some(&Saved { note: there.clone(), origin: Some(made.note.clone()), ..made }), &[]).unwrap();
+        assert_eq!(n.storage().stat(&there).unwrap(), None);
+    }
+
+    #[test]
+    fn folders_put_inbox_first_then_the_newest() {
+        let (_d, n) = open();
+        assert_eq!(folders(&n).unwrap().iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["Inbox"]);
+        for f in ["Work", "Home", "Attachments", ".trash2", "node_modules"] {
+            n.storage().create_dir("", f).unwrap();
+        }
+        n.create_folder("Work", "Clients").unwrap();
+        let s = n.storage();
+        s.create_file("Home", "a.md", b"a").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        s.create_file("Work/Clients", "b.md", b"b").unwrap();
+        save(&n, "x https://a.com", "A", &[], now()).unwrap();
+        let got: Vec<String> = folders(&n).unwrap().into_iter().map(|f| f.path).collect();
+        assert_eq!(got, ["Inbox", "Work/Clients", "Home", "Work"]);
     }
 
     #[test]

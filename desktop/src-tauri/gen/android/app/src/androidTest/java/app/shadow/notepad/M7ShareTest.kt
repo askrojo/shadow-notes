@@ -57,6 +57,14 @@ import java.util.regex.Pattern
  *
  * 7. Files from the app's own storage (a file:// path, its own FileProvider) are
  *    refused: only files another app provides are copied.
+ * 8. The folder chip: a shared picture moved from Inbox to Work, then through All
+ *    folders (search) to Work/Clients; its picture link is fixed for the depth, and
+ *    Open opens it there.
+ * 9. The same page shared again goes into its note in Work/Clients (not a second
+ *    note in Inbox); moved to Inbox and undone, it is back in Work/Clients as it was.
+ * 9b. (Not "test10": the runner sorts names, so test10 would run straight after
+ *    test1.) Closing the sheet while picking leaves the note in Inbox; a folder deleted
+ *    while the list is up is reported and the note stays put. Dark mode list.
  *
  * Shared files come from Android's external storage provider (a hidden folder in
  * the granted tree), as another app's would.
@@ -200,14 +208,14 @@ class M7ShareTest {
     }
 
     private fun waitSaved(what: String, timeout: Long = 20_000) {
-        waitFor("Saved to Inbox after $what", text("saved to inbox"), text("already in inbox"), timeout = timeout)
+        waitFor("Saved to Inbox after $what", text("saved to inbox"), text("already in .+"), timeout = timeout)
         Thread.sleep(400)
     }
 
     /** Tests 2 to 4 hold the sheet open (see [ShareActivity.closeAfterMs]) and close it
      *  with Back; test 5 leaves the 6 s countdown on and checks the sheet closes itself. */
     private fun waitSheetGone(byItself: Boolean = false) {
-        val sheet = text("saved to inbox|already in inbox|removed")
+        val sheet = text("saved to .+|already in .+|removed")
         if (!byItself && device.hasObject(sheet)) device.pressBack()
         assertTrue("the sheet did not close", device.wait(Until.gone(sheet), 12_000))
         Thread.sleep(300)
@@ -455,6 +463,128 @@ class M7ShareTest {
         waitSheetGone()
         secret.delete()
         cached.delete()
+    }
+
+    /** A folder in the notes folder, made as the app (or a computer) would. */
+    private fun mkdir(path: String) {
+        val (parent, name) = if (path.contains('/')) path.substringBeforeLast('/') to path.substringAfterLast('/') else "" to path
+        // A missing document throws rather than returning nothing (see provided()).
+        val there = try {
+            ctx.contentResolver.query(doc(path), arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID), null, null, null)?.use { it.moveToFirst() } ?: false
+        } catch (e: Exception) {
+            false
+        }
+        if (!there) DocumentsContract.createDocument(ctx.contentResolver, doc(parent), DocumentsContract.Document.MIME_TYPE_DIR, name)
+    }
+
+    private fun chip(folder: String) = waitFor("the $folder chip", text("^" + Pattern.quote(folder) + "\\s+▾$"))
+
+    @Test
+    fun test8_folderChipMovesTheNote() {
+        holdSheet()
+        mkdir("Work")
+        mkdir("Work/Clients")
+        val pic = picture("Green square.png", Color.rgb(46, 158, 91))
+        share {
+            action = Intent.ACTION_SEND
+            type = "image/png"
+            val uri = provided(pic)
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_TEXT, "Field notes https://example.com/field-notes")
+            putExtra(Intent.EXTRA_SUBJECT, "Field notes")
+            clipData = ClipData.newRawUri("", uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        waitSaved("a picture and a link")
+        val inbox = "Inbox/Field notes.md"
+        assertTrue("$inbox was not written", waitUntil(5_000) { inbox in files() })
+        shot("8-folder-chip")
+        chip("Inbox").click()
+        waitFor("Work in the list", By.text("Work")).also { shot("9-folder-list") }.click()
+        waitFor("Saved to Work", text("saved to work"))
+        val work = "Work/Field notes.md"
+        assertTrue("the note did not move to $work: ${files()}", waitUntil(5_000) { work in files() && inbox !in files() })
+        val dir = "Attachments/${month()}"
+        assertTrue("the link changed at the same depth: ${read(work)}", read(work).contains("![Green square](<../$dir/Green square.png>)"))
+        Log.i(TAG, "PASS chip: moved $inbox to $work")
+
+        chip("Work").click()
+        waitFor("All folders", text("all folders")).click()
+        val search = waitFor("the search box", By.clazz("android.widget.EditText"))
+        search.text = "clie"
+        waitFor("Work / Clients", By.text("Work / Clients"))
+        shot("10-all-folders")
+        device.findObject(By.text("Work / Clients")).click()
+        waitFor("Saved to Work / Clients", text("saved to work / clients"))
+        val deep = "Work/Clients/Field notes.md"
+        assertTrue("the note did not move to $deep: ${files()}", waitUntil(5_000) { deep in files() && work !in files() })
+        assertTrue("the picture link was not fixed: ${read(deep)}", read(deep).contains("![Green square](<../../$dir/Green square.png>)"))
+        shot("11-moved")
+        Log.i(TAG, "PASS All folders search: moved to $deep, link now ../../$dir")
+
+        WebShell.Last.ui = null
+        waitFor("Open", By.text("Open")).click()
+        assertTrue("Open did not open the app (in front: ${resumed()})", waitUntil(40_000) { resumed().contains("MainActivity") })
+        if (!waitUntil(40_000) { WebShell.Last.ui?.optString("open") == deep }) {
+            shot("failed-open-moved")
+            fail("the app did not open $deep (ui: ${WebShell.Last.ui})")
+        }
+        Thread.sleep(1_000)
+        Log.i(TAG, "PASS Open after a move: the app shows $deep")
+    }
+
+    @Test
+    fun test9_samePageFindsTheMovedNoteAndUndoPutsItBack() {
+        holdSheet()
+        val deep = "Work/Clients/Field notes.md"
+        val before = read(deep)
+        assertTrue("test 8 left no $deep", before.isNotEmpty())
+        shareText("\"A second look\"\nhttps://example.com/field-notes#:~:text=A%20second", "Field notes")
+        waitFor("Saved to Work / Clients", text("saved to work / clients"))
+        val text = read(deep)
+        assertTrue("the second share is not in $deep: $text", text.contains("A second look"))
+        assertTrue("a second note was made in Inbox: ${files()}", files().none { it.startsWith("Inbox/Field notes") })
+        chip("Work / Clients").click()
+        waitFor("Inbox in the list", By.text("Inbox")).click()
+        waitFor("Saved to Inbox", text("saved to inbox"))
+        assertTrue("not moved to Inbox: ${files()}", waitUntil(5_000) { "Inbox/Field notes.md" in files() })
+        waitFor("Undo", By.text("Undo")).click()
+        waitFor("Removed", text("removed"))
+        assertTrue("Undo did not put it back in Work/Clients: ${files()}", waitUntil(5_000) { deep in files() && "Inbox/Field notes.md" !in files() })
+        assertEquals("Undo did not restore the text", before, read(deep))
+        Log.i(TAG, "PASS same page found in Work/Clients; moved and undone, it is back as it was")
+        waitSheetGone()
+    }
+
+    @Test
+    fun test9b_closingWhilePickingAndAFolderThatWent() {
+        holdSheet()
+        shareText("Left alone https://example.com/left-alone", "Left alone")
+        waitSaved("a link")
+        chip("Inbox").click()
+        waitFor("Work in the list", By.text("Work"))
+        device.pressBack()
+        assertTrue("the sheet did not close", device.wait(Until.gone(text("saved to .+")), 12_000))
+        assertTrue("the note left Inbox: ${files()}", "Inbox/Left alone.md" in files())
+        Log.i(TAG, "PASS closed while picking: the note stays in Inbox")
+
+        mkdir("Temp")
+        sh("cmd uimode night yes")
+        Thread.sleep(1_500)
+        shareText("Gone folder https://example.com/gone-folder", "Gone folder")
+        waitSaved("a link")
+        chip("Inbox").click()
+        waitFor("Temp in the list", By.text("Temp"))
+        shot("12-folder-list-dark")
+        DocumentsContract.deleteDocument(ctx.contentResolver, doc("Temp"))
+        device.findObject(By.text("Temp")).click()
+        waitFor("the folder is gone", text("that folder is gone.*"))
+        shot("13-folder-gone")
+        assertTrue("the note left Inbox: ${files()}", "Inbox/Gone folder.md" in files())
+        Log.i(TAG, "PASS a folder deleted meanwhile: reported, the note stays in Inbox")
+        waitSheetGone()
+        sh("cmd uimode night no")
+        Thread.sleep(1_000)
     }
 
     companion object {

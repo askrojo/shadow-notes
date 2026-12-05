@@ -9,6 +9,7 @@
 //! purges old trash before anything is listed.
 
 pub mod home;
+pub mod links;
 pub mod names;
 pub mod notes;
 pub mod search;

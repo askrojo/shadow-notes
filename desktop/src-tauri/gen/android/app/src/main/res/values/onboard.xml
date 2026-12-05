@@ -53,4 +53,24 @@
         <item name="android:textColor">@color/ink</item>
         <item name="backgroundTint">@color/tile</item>
     </style>
+
+    <!-- The folder chip on the saved sheet: a quiet pill with the folder's name. -->
+    <style name="Share.Chip" parent="Widget.Material3.Button">
+        <item name="android:layout_height">48dp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textColor">@color/ink</item>
+        <item name="backgroundTint">@color/tile</item>
+        <item name="cornerRadius">24dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">18dp</item>
+        <item name="iconSize">20dp</item>
+        <item name="iconPadding">10dp</item>
+        <item name="android:maxWidth">320dp</item>
+        <item name="android:singleLine">true</item>
+        <item name="android:ellipsize">middle</item>
+    </style>
 </resources>

@@ -89,6 +89,7 @@ pub extern "system" fn Java_app_shadow_android_SafNative_shareSave(
             "added": s.added,
             "skipped": s.skipped,
             "host": share::host_of(&s.url),
+            "folder": shadow_core::storage::split(&s.note).0,
             "url": s.url,
         }))
     })
@@ -110,6 +111,7 @@ pub extern "system" fn Java_app_shadow_android_SafNative_shareUndo(
             note: note.to_string(),
             created: req["created"].as_bool().unwrap_or(false),
             before: req["before"].as_str().map(str::to_string),
+            origin: req["origin"].as_str().filter(|o| !o.is_empty()).map(str::to_string),
             ..Default::default()
         });
         let files: Vec<String> = req["files"]
@@ -119,5 +121,38 @@ pub extern "system" fn Java_app_shadow_android_SafNative_shareUndo(
         let n = notes(&tree, 0)?;
         share::undo(&n, saved.as_ref(), &files).map_err(|e| e.to_string())?;
         Ok(json!({ "undone": true }))
+    })
+}
+
+/// `SafNative.shareFolders(tree): String`: the folders a share can go into,
+/// `{"folders": [{"path", "notes", "newest"}]}`, Inbox first, then the ones with
+/// the newest notes.
+#[no_mangle]
+pub extern "system" fn Java_app_shadow_android_SafNative_shareFolders(env: JNIEnv, _class: JClass, tree: JString) -> jstring {
+    answer(env, |env| {
+        let tree = arg(env, &tree)?;
+        let n = notes(&tree, 0)?;
+        let list = share::folders(&n).map_err(|e| e.to_string())?;
+        Ok(json!({
+            "folders": list.iter().map(|f| json!({ "path": f.path, "notes": f.notes, "newest": f.newest_ms })).collect::<Vec<_>>()
+        }))
+    })
+}
+
+/// `SafNative.shareMove(tree, json): String`. In: `{"note", "folder"}`. Out:
+/// `{"note"}`, its new path; `{"error", "gone": true}` when the folder is gone.
+#[no_mangle]
+pub extern "system" fn Java_app_shadow_android_SafNative_shareMove(env: JNIEnv, _class: JClass, tree: JString, request: JString) -> jstring {
+    answer(env, |env| {
+        let tree = arg(env, &tree)?;
+        let req: Value = serde_json::from_str(&arg(env, &request)?).map_err(|e| e.to_string())?;
+        let note = req["note"].as_str().unwrap_or("");
+        let folder = req["folder"].as_str().unwrap_or("");
+        let n = notes(&tree, 0)?;
+        match share::move_saved(&n, note, folder) {
+            Ok(to) => Ok(json!({ "note": to })),
+            Err(shadow_core::storage::Error::NotFound(_)) => Ok(json!({ "error": "that folder is gone", "gone": true })),
+            Err(e) => Err(e.to_string()),
+        }
     })
 }
