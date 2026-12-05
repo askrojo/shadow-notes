@@ -1209,8 +1209,9 @@ function NoteList({
 }
 
 /**
- * A note on Home. Swipe it left or right to send it to Trash (like Google
- * Messages); press and hold it for Move to folder and Move to Trash.
+ * A note on Home. Swipe it right to send it to Trash; a swipe to the left does
+ * nothing for now (kept free for a later action). Press and hold it for Move to
+ * folder and Move to Trash.
  */
 function NoteRow({
   item,
@@ -1237,7 +1238,7 @@ function NoteRow({
   const hold = useRef<number | undefined>(undefined);
   const past = useRef(false);
   const [dx, setDx] = useState(0);
-  const [gone, setGone] = useState<0 | 1 | -1>(0);
+  const [gone, setGone] = useState(false);
   const stopHold = () => window.clearTimeout(hold.current);
   const reset = () => {
     stopHold();
@@ -1254,17 +1255,16 @@ function NoteRow({
     haptic('long');
     onMenu(row.path);
   };
-  const side = dx > 0 ? 'right' : 'left';
   return (
     <div className="ph-slot" style={{ top: item.top, height: item.height }} role="listitem">
-      <div className={`ph-swipe-bg ${gone ? (gone > 0 ? 'right' : 'left') : side}`} aria-hidden>
+      <div className="ph-swipe-bg" aria-hidden>
         <Trash2 />
         Trash
       </div>
       <div
         ref={el}
         className={`ph-row${selected ? ' sel' : ''}${start.current?.swiping ? ' dragging' : ''}${gone ? ' gone' : ''}`}
-        style={{ transform: gone ? `translateX(${gone * 110}%)` : dx ? `translateX(${dx}px)` : undefined }}
+        style={{ transform: gone ? 'translateX(110%)' : dx ? `translateX(${dx}px)` : undefined }}
         tabIndex={0}
         role="button"
         aria-label={`${titleOf(row.path)}${tag ? `, in ${tag}` : ''}`}
@@ -1299,14 +1299,17 @@ function NoteRow({
               return;
             } else return;
           }
+          // Only a swipe to the right moves the row; a drag to the left is
+          // still taken as a swipe (no scroll, no open) but leaves it in place.
+          const right = Math.max(0, ddx);
           const w = el.current?.offsetWidth ?? 360;
-          const over = Math.abs(ddx) > w * 0.35;
+          const over = right > w * 0.35;
           if (over !== past.current) {
             past.current = over;
             if (over) haptic('tick');
           }
           last.current = { x: e.clientX, t: e.timeStamp };
-          setDx(ddx);
+          setDx(right);
         }}
         onPointerUp={(e) => {
           stopHold();
@@ -1315,9 +1318,9 @@ function NoteRow({
             const w = el.current?.offsetWidth ?? 360;
             const dt = Math.max(1, e.timeStamp - last.current.t);
             const speed = (e.clientX - last.current.x) / dt;
-            const fling = Math.abs(dx) > w * 0.15 && Math.abs(speed) > 0.5 && Math.sign(speed) === Math.sign(dx);
-            if (Math.abs(dx) > w * 0.35 || fling) {
-              setGone(dx > 0 ? 1 : -1);
+            const fling = dx > w * 0.15 && speed > 0.5;
+            if (dx > w * 0.35 || fling) {
+              setGone(true);
               window.setTimeout(() => onTrash(row.path), 160);
             } else setDx(0);
             start.current = null;
