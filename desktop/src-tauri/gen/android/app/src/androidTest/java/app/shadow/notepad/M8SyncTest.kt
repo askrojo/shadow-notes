@@ -319,6 +319,47 @@ class M8SyncTest {
         Log.i(TAG, "PASS wifi back: ${uiString("syncLine")}")
     }
 
+    /**
+     * Round 3: the Trash follows. A note sent to Trash here reaches the peer's Trash
+     * by sync; Empty Trash here then empties the peer's too at the next sync
+     * (verify.sh looks in the peer's folder for the path this logs).
+     */
+    @Test
+    fun test6_trashFollows() {
+        ensureHome()
+        expect("not synced before the Trash check", 90_000) { ui("syncTone") == "ok" }
+        val path = uiString("rowPath") ?: run { fail("no row on Home (ui: ${WebShell.Last.ui})"); "" }
+        val (x, y) = point("row")
+        val w = ctx.resources.displayMetrics.widthPixels
+        val from = maxOf((48 * density).toInt(), (x * 0.3).toInt())
+        device.swipe(from, y, minOf(w - (8 * density).toInt(), from + (w * 0.7).toInt()), y, 40)
+        expect("swiping $path did not send it to Trash", 8_000) { uiString("snack")?.contains("to Trash") == true }
+        Log.i(TAG, "trash: $path sent to Trash")
+        // The delete reaches the peer (its own Trash) at the next sync.
+        Thread.sleep(6_000)
+        expect("no sync after the delete", 90_000) { ui("syncTone") == "ok" }
+        Thread.sleep(4_000)
+        // Trash > Empty Trash > Empty Trash.
+        tapCss("menu")
+        expect("the drawer did not open") { ui("drawer") == true }
+        Thread.sleep(600)
+        tapCss("dTrash")
+        expect("Trash did not open") { ui("panel") == "trash" }
+        Thread.sleep(800)
+        expect("Trash does not list $path", 10_000) { (uiInt("trashRows") ?: 0) >= 1 }
+        tapCss("emptyTrash")
+        expect("Empty Trash did not ask", 5_000) { ui("sheet") == "emptyTrash" }
+        Thread.sleep(400)
+        shot("12-empty-trash-dialog")
+        tapCss("confirm")
+        expect("the Trash did not empty", 10_000) { (uiInt("trashRows") ?: -1) == 0 }
+        Thread.sleep(6_000)
+        expect("no sync after emptying the Trash", 90_000) { ui("syncTone") == "ok" }
+        Thread.sleep(4_000)
+        backToHome()
+        Log.i(TAG, "PASS trash emptied path=$path")
+    }
+
     companion object {
         const val TAG = "shadow-m8"
         const val SHOTS = "/data/local/tmp/shadow-m8"
