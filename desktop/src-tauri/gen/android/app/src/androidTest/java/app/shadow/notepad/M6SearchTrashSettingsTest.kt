@@ -209,14 +209,15 @@ class M6SearchTrashSettingsTest {
         tapCss(item)
     }
 
-    /** Swipes Home's first row to the left (to Trash). Returns its path. */
+    /** Swipes Home's first row to the right (to Trash). Returns its path. */
     private fun swipeFirstRow(): String {
         val path = uiString("rowPath") ?: run { fail("no row on Home (ui: ${WebShell.Last.ui})"); "" }
         val (x, y) = point("row")
         val w = ctx.resources.displayMetrics.widthPixels
-        val from = minOf(w - (24 * density).toInt(), x + (x * 0.8).toInt())
-        device.swipe(from, y, (from * 0.2).toInt(), y, 40)
-        expect("swiping $path left did not send it to Trash", 8_000) { uiString("snack")?.contains("to Trash") == true }
+        // Clear of the left edge, where Android's Back gesture starts.
+        val from = maxOf((48 * density).toInt(), (x * 0.3).toInt())
+        device.swipe(from, y, minOf(w - (8 * density).toInt(), from + (w * 0.7).toInt()), y, 40)
+        expect("swiping $path right did not send it to Trash", 8_000) { uiString("snack")?.contains("to Trash") == true }
         Thread.sleep(800)
         return path
     }
