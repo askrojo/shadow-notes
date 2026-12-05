@@ -595,6 +595,12 @@ impl Vault {
     /// Trash is shadow-core's own and notes this itself.)
     #[cfg(not(target_os = "android"))]
     fn note_cleared(&self, ids: &[String]) {
+        // Only items this app lists itself: never anything reached through a link.
+        let listed: Vec<String> = self.trash().map(|t| t.into_iter().map(|t| t.id).filter(|id| ids.contains(id)).collect()).unwrap_or_default();
+        if listed.is_empty() {
+            return;
+        }
+        let ids = &listed[..];
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
         let done = shadow_core::storage::fs::FsStorage::new(&self.root).and_then(|s| shadow_core::trash::note_cleared(&s, ids, now));
         if let Err(e) = done {
@@ -929,7 +935,9 @@ mod tests {
         v.restore(&t[0].id).unwrap();
         assert_eq!(v.read_note("Work/y.md").unwrap(), "y");
         assert!(v.trash().unwrap().is_empty());
-        assert!(fs::read_dir(v.root().join(".trash")).unwrap().next().is_none(), "empty folders pruned");
+        // Only the list of what left the Trash (for a paired phone) stays.
+        let left: Vec<_> = fs::read_dir(v.root().join(".trash")).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert_eq!(left, [shadow_core::trash::CLEARED], "empty folders pruned");
     }
 
     #[test]
@@ -1132,6 +1140,7 @@ mod tests {
 
         // The whole trash folder replaced by a link.
         v.empty_trash().unwrap();
+        fs::remove_dir_all(v.root().join(".trash")).unwrap();
         symlink(&outside, v.root().join(".trash")).unwrap();
         v.write_note("b.md", "b", None).unwrap();
         assert!(v.delete("b.md").is_err(), "nothing is moved out through the link");
