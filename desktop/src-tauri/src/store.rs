@@ -209,7 +209,8 @@ impl StoreFolder {
         let (listing, changed) = {
             let mut index = self.inner.index.lock().unwrap_or_else(|e| e.into_inner());
             let listing = index.scan(self.s())?;
-            (listing, index.take_changed() && Index::stale(&listing).is_empty())
+            let changed = index.take_changed() && Index::stale(&listing).is_empty();
+            (listing, changed)
         };
         if changed {
             self.inner.save_index();
