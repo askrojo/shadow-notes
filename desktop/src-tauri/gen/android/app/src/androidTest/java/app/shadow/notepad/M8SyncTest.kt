@@ -123,6 +123,14 @@ class M8SyncTest {
 
     private fun point(key: String): Pair<Int, Int> {
         waitUntil(10_000) { ui(key) is String }
+        // Sync devices moves when the keyboard comes or goes (centred, or at the top
+        // while typing), and the page reports every 400 ms: wait until the spot holds
+        // still, or the tap lands where it was, outside the panel, and closes it.
+        waitUntil(4_000) {
+            val a = ui(key) as? String
+            Thread.sleep(600)
+            a != null && a == ui(key) as? String
+        }
         val at = (ui(key) as? String)?.split(',')?.map { it.toFloat() }
             ?: run { shot("no-$key"); fail("the page did not report where $key is (ui: ${WebShell.Last.ui})"); listOf(0f, 0f) }
         return Pair((at[0] * density).toInt(), (at[1] * density).toInt())
