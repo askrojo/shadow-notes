@@ -312,8 +312,10 @@ class M6SearchTrashSettingsTest {
         shot("6-empty-trash-ask")
         tapCss("confirm")
         expect("Trash is not empty after Empty trash") { uiInt("trashRows") == 0 }
-        val left = sh("ls -A $root/.trash").lines().map { it.trim() }.filter { it.isNotEmpty() && !it.contains("No such file") }
+        // Only .cleared stays: the list of what left the Trash, for a paired device (sync).
+        val left = sh("ls -A $root/.trash").lines().map { it.trim() }.filter { it.isNotEmpty() && !it.contains("No such file") && it != ".cleared" }
         assertEquals("things left in .trash/ after Empty trash", emptyList<String>(), left)
+        assertTrue("Empty trash noted nothing for a paired device", sh("cat $root/.trash/.cleared").contains(a.substringAfterLast('/').removeSuffix(".md")))
         assertTrue("$a or $b came back", a !in notes() && b !in notes())
         Thread.sleep(800)
         shot("7-trash-empty")
