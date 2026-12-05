@@ -1138,7 +1138,7 @@ mup() {
   git -C "$repo" worktree remove --force "$base" > /dev/null 2>&1; rm -rf "$base"
   git -C "$repo" fetch -q --depth 1 origin "$from" || echo "could not fetch $from"
   if ! run worktree git -C "$repo" worktree add --detach "$base" "$from"; then fail "worktree of $from" "see worktree.log"; return; fi
-  if run old-build bash -c "cd '$base/desktop' && npm ci --no-audit --no-fund && npm run tauri android build -- --debug --apk --target $target && cd src-tauri/gen/android && ./gradlew -q :app:assembleDebugAndroidTest -x rustBuildUniversalDebug"; then
+  if run old-build bash -c "cd '$base/desktop' && npm ci --no-audit --no-fund && npm run tauri android build -- --debug --apk --target $target && cd src-tauri/gen/android && ./gradlew -q :app:assembleUniversalDebugAndroidTest -x rustBuildUniversalDebug"; then
     pass "old build ($from) for the $abi emulator, with its tests"
   else
     fail "old build ($from)" "see old-build.log"; return
