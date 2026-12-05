@@ -117,6 +117,53 @@
             app:trackThickness="4dp" />
     </LinearLayout>
 
+    <!-- The folder the note is in: tap to move it (Inbox unless picked). -->
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/share_folder"
+        style="@style/Share.Chip"
+        android:layout_width="wrap_content"
+        android:layout_marginTop="14dp"
+        android:visibility="gone"
+        app:icon="@drawable/ic_onboard_folder"
+        app:iconTint="@null" />
+
+    <LinearLayout
+        android:id="@+id/share_folders"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <EditText
+            android:id="@+id/share_folder_search"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginBottom="6dp"
+            android:background="@drawable/bg_onboard_tile"
+            android:hint="@string/share_search_folders"
+            android:importantForAutofill="no"
+            android:inputType="text"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:textColor="@color/ink"
+            android:textColorHint="@color/muted"
+            android:textSize="16sp"
+            android:visibility="gone" />
+
+        <androidx.core.widget.NestedScrollView
+            android:id="@+id/share_folder_scroll"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <LinearLayout
+                android:id="@+id/share_folder_list"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+        </androidx.core.widget.NestedScrollView>
+    </LinearLayout>
+
     <LinearLayout
         android:id="@+id/share_buttons"
         android:layout_width="match_parent"

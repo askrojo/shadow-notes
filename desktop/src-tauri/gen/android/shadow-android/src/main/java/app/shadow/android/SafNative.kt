@@ -28,11 +28,16 @@ object SafNative {
      * shareSlot: the empty file in Attachments/YYYY-MM/ a shared file is copied
      * into, `{"path"}`. shareSave: `{"text","subject","offset","files":[{"path","kind"}]}`
      * in, `{"note","created","before","added","skipped","url","host"}` out.
-     * shareUndo: what shareSave answered plus `"files"`, `{"undone": true}` out.
+     * shareUndo: what shareSave answered plus `"files"` (and `"origin"` once the
+     * note was moved), `{"undone": true}` out. shareFolders: `{"folders":
+     * [{"path","notes","newest"}]}`, Inbox first, then newest. shareMove:
+     * `{"note","folder"}` in, `{"note"}` (its new path) out.
      */
     @JvmStatic external fun shareSlot(tree: String, name: String): String
     @JvmStatic external fun shareSave(tree: String, request: String): String
     @JvmStatic external fun shareUndo(tree: String, request: String): String
+    @JvmStatic external fun shareFolders(tree: String): String
+    @JvmStatic external fun shareMove(tree: String, request: String): String
 
     /**
      * Starts the bridge. Call on the main thread (plan risk C2): that's where the

@@ -678,6 +678,12 @@ m7() {
   check "200 MB video" "instrumented: a 200 MB video is copied byte for byte off the main thread"
   check "the saved sheet closed by itself" "instrumented: the saved sheet closes by itself after 6 s"
   check "refused the app's own files" "instrumented: a file:// path and the app's own FileProvider are refused (only files from other apps are copied)"
+  check "chip: moved" "instrumented: the folder chip moves a shared note from Inbox to Work"
+  check "All folders search" "instrumented: All folders (searched) moves it to Work/Clients and fixes its picture link"
+  check "Open after a move" "instrumented: Open opens the moved note"
+  check "same page found in Work/Clients" "instrumented: the same page shared again goes into its note in Work/Clients; a move then Undo puts it back as it was"
+  check "closed while picking" "instrumented: closing the sheet while picking leaves the note in Inbox"
+  check "a folder deleted meanwhile" "instrumented: a folder deleted while the list is up is reported and the note stays put"
   grep -E "big video: " "$out/device-test.log" | sed 's/^ */- info: /' >> "$results"
 
   # 3. Plan: "A 200 MB video share gives adb logcat -d | grep -c ANR = 0" (the log of
