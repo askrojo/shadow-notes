@@ -64,3 +64,29 @@ jobs:
           name: shadow-extension-zip
           path: desktop/extension-store/shadow-notes-extension.zip
           if-no-files-found: error
+
+  # Pairing survives an update on Windows: the installer of the build Rohit has
+  # (main bbc4498, run 47339729568), then this build's over it.
+  windows-upgrade:
+    needs: windows
+    runs-on: windows-latest
+    permissions:
+      actions: read
+      contents: read
+    defaults:
+      run:
+        working-directory: .
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: shadow-windows-installer
+          path: new
+      - uses: actions/download-artifact@v4
+        with:
+          name: shadow-windows-installer
+          path: old
+          run-id: 47339729568
+          github-token: ${{ github.token }}
+      - run: ./desktop/scripts/windows-upgrade.ps1 old new

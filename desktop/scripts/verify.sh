@@ -1120,6 +1120,107 @@ m11() {
   cp "$r" "$out/report.md"
 }
 
+# UPGRADE: pairing survives installing the new build over the one Rohit has
+# (UPGRADE_FROM, default bbc4498 = the 1.3.0 test APK of 2026-12-04). The old
+# build, from a git worktree, pairs with the host peer through its own M8SyncTest;
+# then the new build goes on top with adb install -r (no uninstall, as an update
+# on the phone), and the phone must keep its key and its pairing and still sync.
+mup() {
+  local from="${UPGRADE_FROM:-bbc4498}" base=/tmp/shadow-upgrade-base
+  echo "Device: $label; upgrading from $from to $(git -C "$repo" rev-parse --short HEAD)"
+  if [ -z "${ANDROID_HOME:-}" ] || [ -z "${NDK_HOME:-}" ] || ! device; then
+    skip "upgrade checks" "needs the Android SDK, NDK and a device on adb"; return
+  fi
+  local abi; abi=$(adb shell getprop ro.product.cpu.abi | tr -d '\r')
+  local target=x86_64; [ "$abi" = "arm64-v8a" ] && target=aarch64
+
+  # 1. The old build and its tests, from a worktree of $from.
+  git -C "$repo" worktree remove --force "$base" > /dev/null 2>&1; rm -rf "$base"
+  git -C "$repo" fetch -q --depth 1 origin "$from" 2>/dev/null
+  if ! run worktree git -C "$repo" worktree add --detach "$base" "$from"; then fail "worktree of $from" "see worktree.log"; return; fi
+  if run old-build bash -c "cd '$base/desktop' && npm ci --no-audit --no-fund && npm run tauri android build -- --debug --apk --target $target && cd src-tauri/gen/android && ./gradlew -q :app:assembleDebugAndroidTest -x rustBuildUniversalDebug"; then
+    pass "old build ($from) for the $abi emulator, with its tests"
+  else
+    fail "old build ($from)" "see old-build.log"; return
+  fi
+  local old_apk old_test new_apk
+  old_apk=$(find "$base/desktop/src-tauri/gen/android/app/build/outputs/apk" -name '*debug*.apk' | grep -v androidTest | head -n 1)
+  old_test=$(find "$base/desktop/src-tauri/gen/android/app/build/outputs/apk" -name '*androidTest*.apk' | head -n 1)
+  debug_build || return
+  new_apk=$(find "$android/app/build/outputs/apk" -name '*debug*.apk' | grep -v androidTest | head -n 1)
+  echo "old: $old_apk"; echo "old tests: $old_test"; echo "new: $new_apk"
+  [ -f "$old_apk" ] && [ -f "$old_test" ] && [ -f "$new_apk" ] || { fail "APKs found" "old app, old tests or new app missing"; return; }
+
+  # 2. The host peer and the phone's folder, as in M8.
+  local peer_dir=/tmp/peer-upgrade
+  rm -rf "$peer_dir" "$peer_dir.state" && mkdir -p "$peer_dir"
+  printf 'Written on the computer\n' > "$peer_dir/From the PC.md"
+  (cd "$desk/src-tauri" && cargo build -q -p shadow-core --bin peer) > "$out/peer-build.log" 2>&1
+  (cd "$desk/src-tauri" && exec cargo run -q -p shadow-core --bin peer -- --dir "$peer_dir" --name "Test PC") > "$out/peer.log" 2> "$out/peer-err.log" &
+  local peer_pid=$! code="" port=""
+  for _ in $(seq 1 120); do
+    code=$(sed -n 's/^PAIR CODE //p' "$out/peer.log" | tail -n 1)
+    port=$(sed -n 's/^PORT //p' "$out/peer.log" | tail -n 1)
+    [ -n "$code" ] && [ -n "$port" ] && break
+    sleep 1
+  done
+  [ -n "$code" ] || { fail "host peer shows a pairing code" "see peer.log"; kill "$peer_pid" 2>/dev/null; return; }
+  adb shell "rm -rf /sdcard/Documents/Shadow && mkdir -p /sdcard/Documents/Shadow/Inbox && printf -- '- [ ] Milk\n' > /sdcard/Documents/Shadow/Groceries.md && printf 'Written on the phone\n' > '/sdcard/Documents/Shadow/From the phone.md'"
+
+  # 3. Old app: fresh install, pick the folder, pair, sync (its own M8SyncTest).
+  adb uninstall "$pkg" > /dev/null 2>&1; adb uninstall "$pkg.test" > /dev/null 2>&1
+  adb install "$old_apk" > "$out/install-old.log" 2>&1 && adb install "$old_test" >> "$out/install-old.log" 2>&1 \
+    || { fail "install the old build" "see install-old.log"; kill "$peer_pid" 2>/dev/null; return; }
+  adb logcat -c
+  adb shell am instrument -w -e device "$label" -e code "$code" -e addr "10.0.2.2:$port" -e class "$pkg.M8SyncTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" > "$out/old-pair.log" 2>&1
+  tail -n 8 "$out/old-pair.log"
+  if grep -q "^OK (" "$out/old-pair.log" && grep -q "^PAIRED " "$out/peer.log"; then pass "old build: picked the folder, paired with the host peer and synced"
+  else fail "old build pairs with the host peer" "see old-pair.log and peer.log"; kill "$peer_pid" 2>/dev/null; return; fi
+  local id_before peers_before
+  id_before=$(adb shell run-as "$pkg" cat files/sync/identity.json | tr -d '\r' | sed -n 's/.*"public" *: *"\([0-9a-f]*\)".*/\1/p')
+  peers_before=$(adb shell run-as "$pkg" cat files/sync/peers.json | tr -d '\r')
+  echo "before: key ${id_before:0:16}…, peers: $peers_before" | cut -c1-300
+  # The old tests go; the app and everything it keeps stay.
+  adb uninstall "$pkg.test" > /dev/null 2>&1
+  adb shell am force-stop "$pkg"
+
+  # 4. The update: the new build over the old one, the way a phone updates an app.
+  if run install-new adb install -r "$new_apk"; then pass "new build installed over the old one (adb install -r, no uninstall)"
+  else fail "new build installs over the old one" "see install-new.log"; kill "$peer_pid" 2>/dev/null; return; fi
+  local id_after peers_after
+  id_after=$(adb shell run-as "$pkg" cat files/sync/identity.json | tr -d '\r' | sed -n 's/.*"public" *: *"\([0-9a-f]*\)".*/\1/p')
+  peers_after=$(adb shell run-as "$pkg" cat files/sync/peers.json | tr -d '\r')
+  if [ -n "$id_before" ] && [ "$id_before" = "$id_after" ]; then pass "the phone keeps its sync key across the update"
+  else fail "the phone keeps its sync key" "before '${id_before:0:16}', after '${id_after:0:16}'"; fi
+  if echo "$peers_after" | grep -q '"Test PC"'; then pass "the phone is still paired with Test PC after the update"
+  else fail "still paired after the update" "peers.json: $peers_after"; fi
+
+  # 5. And it still syncs: a note made on the computer after the update reaches the phone.
+  printf 'Written after the update\n' > "$peer_dir/After the update.md"
+  local synced_before; synced_before=$(grep -c '^SYNCED ' "$out/peer.log")
+  adb logcat -c
+  adb shell am start -W -n "$pkg/.AccessActivity" > /dev/null 2>&1
+  local ok=""
+  for _ in $(seq 1 90); do
+    if adb shell ls "'/sdcard/Documents/Shadow/After the update.md'" > /dev/null 2>&1; then ok=1; break; fi
+    sleep 2
+  done
+  adb logcat -d > "$out/logcat.txt"
+  if [ -n "$ok" ] && [ "$(grep -c '^SYNCED ' "$out/peer.log")" -gt "$synced_before" ]; then
+    pass "after the update the phone syncs with Test PC without pairing again (a note made on the computer arrived)"
+  else
+    fail "syncs after the update" "see peer.log and logcat.txt"
+  fi
+  # No onboarding again: the update keeps the folder grant, so Home opens, not Folder access.
+  if adb shell dumpsys activity activities | tr -d '\r' | grep -E "topResumedActivity|mResumedActivity" | grep -q "MainActivity"; then pass "the update keeps the folder: the app opens on Home, not Folder access"
+  else fail "opens on Home after the update" "$(adb shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | head -n 1)"; fi
+  adb shell screencap -p /sdcard/up.png && adb pull /sdcard/up.png "$out/1-after-update.png" > /dev/null 2>&1 && pass "screenshot: $label 1-after-update"
+  local crashes; crashes=$(grep -cE "Process: $pkg|Fatal signal.*\($pkg\)" "$out/logcat.txt")
+  if [ "$crashes" = 0 ]; then pass "no crash after the update"; else fail "no crash after the update" "$crashes in logcat.txt"; fi
+  kill "$peer_pid" 2>/dev/null; pkill -f "target/debug/peer" 2>/dev/null
+  git -C "$repo" worktree remove --force "$base" > /dev/null 2>&1
+}
+
 finish() {
   echo >> "$results"
   echo "$M: $passed passed, $failed failed, $skipped skipped" | tee -a "$results"
@@ -1141,6 +1242,7 @@ for M in "$@"; do
     M9) begin M9; m9 ;;
     M10) begin M10; m10 ;;
     M11) begin M11; m11 ;;
+    UPGRADE) begin UPGRADE; mup ;;
     *) echo "No checks written for $M yet."; exit 2 ;;
   esac
   finish || status=1
