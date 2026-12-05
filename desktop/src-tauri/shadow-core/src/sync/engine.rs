@@ -1060,7 +1060,9 @@ impl Engine {
                     }
                     Action::Pull(_) => {
                         let r = r.clone().unwrap_or_default();
-                        match self.fetch(&mut ch, &p, &r)? {
+                        // A folder has nothing to fetch: it is just made here.
+                        let got = if files::is_dir(&p) { Some(Vec::new()) } else { self.fetch(&mut ch, &p, &r)? };
+                        match got {
                             Some(bytes) if file(files::write(&folder, &p, &bytes, l.as_deref()))? => {
                                 report.received += 1;
                                 next.insert(p.clone(), r);

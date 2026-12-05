@@ -426,3 +426,35 @@ fn a_file_that_cant_be_written_is_skipped_not_fatal() {
     phone.sync();
     assert_eq!(phone.read("Good.md").unwrap(), "fine\n");
 }
+
+#[test]
+fn empty_folders_sync_and_their_deletes_follow() {
+    let (pc, phone) = pair();
+    // Folders made on the computer before the phone app existed, with no notes in them.
+    crate::storage::ensure_dirs(pc.s(), "Ideas/Later").unwrap();
+    crate::storage::ensure_dirs(pc.s(), "Clients").unwrap();
+    pc.write("Work/a.md", "a\n");
+    phone.sync();
+    assert!(phone.exists("Ideas/Later") && phone.exists("Clients") && phone.exists("Work/a.md"));
+    // And the other way.
+    crate::storage::ensure_dirs(phone.s(), "Trips").unwrap();
+    phone.sync();
+    assert!(pc.exists("Trips"));
+    assert_eq!(files_in(&pc.root()), files_in(&phone.root()));
+    // A folder emptied on one device stays on both.
+    pc.delete("Work/a.md");
+    phone.sync();
+    assert!(!phone.exists("Work/a.md") && phone.exists("Work"));
+    assert_eq!(phone.sync(), Report::default());
+    // A folder deleted with its notes goes on the other device too.
+    phone.write("Clients/acme.md", "acme\n");
+    phone.sync();
+    pc.delete("Clients");
+    pc.delete("Ideas/Later");
+    phone.sync();
+    assert!(!phone.exists("Clients") && !phone.exists("Ideas/Later") && phone.exists("Ideas"));
+    assert_eq!(phone.trash().len(), 2, "acme.md and a.md");
+    assert_eq!(files_in(&pc.root()), files_in(&phone.root()));
+    assert_eq!(phone.sync(), Report::default());
+    assert_eq!(pc.sync(), Report::default());
+}

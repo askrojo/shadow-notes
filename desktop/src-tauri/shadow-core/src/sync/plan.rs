@@ -96,11 +96,13 @@ fn origin(path: &str, moves: &Moves, base: &Hashes) -> Option<String> {
 }
 
 /// The renames one side made since the last sync: old path -> new path.
+/// Folders (`Work/`) are never renames: the notes in a renamed folder are, and the
+/// folder itself goes across as a new one and a deleted one.
 pub fn renames(side: Side, base: &Hashes) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     let mut used = BTreeSet::new();
-    let fresh: Vec<&String> = side.files.keys().filter(|p| !base.contains_key(*p)).collect();
-    let gone = |o: &str| base.contains_key(o) && !side.files.contains_key(o);
+    let fresh: Vec<&String> = side.files.keys().filter(|p| !base.contains_key(*p) && !is_dir(p)).collect();
+    let gone = |o: &str| base.contains_key(o) && !side.files.contains_key(o) && !is_dir(o);
     // 1. What the device wrote down.
     let mut unmatched = Vec::new();
     for n in fresh {
@@ -208,8 +210,9 @@ pub fn plan_with_base(here: Side, there: Side, base: &Hashes) -> (Vec<Action>, H
             (None, None) => continue,
             _ if l == r => Action::Same(p.clone()),
             // No shared past, and this device deleted exactly that file: it stays deleted.
-            (None, Some(r)) if bb.is_none() && here.tombs.get(p) == Some(r) && !there.revived.contains_key(p) => Action::TrashThere(p.clone()),
-            (Some(l), None) if bb.is_none() && there.tombs.get(p) == Some(l) && !here.revived.contains_key(p) => Action::TrashHere(p.clone()),
+            // (Not for folders: an empty folder that comes back does no harm.)
+            (None, Some(r)) if bb.is_none() && !is_dir(p) && here.tombs.get(p) == Some(r) && !there.revived.contains_key(p) => Action::TrashThere(p.clone()),
+            (Some(l), None) if bb.is_none() && !is_dir(p) && there.tombs.get(p) == Some(l) && !here.revived.contains_key(p) => Action::TrashHere(p.clone()),
             // Unchanged here since the last sync: the other side's version wins.
             _ if l == bb => match r {
                 Some(_) => Action::Pull(p.clone()),
@@ -227,7 +230,17 @@ pub fn plan_with_base(here: Side, there: Side, base: &Hashes) -> (Vec<Action>, H
         };
         out.push(action);
     }
-    (out, b)
+    // A deleted folder goes last, deepest first: by then the notes in it have gone.
+    let dir_delete = |a: &Action| matches!(a, Action::TrashHere(p) | Action::TrashThere(p) if is_dir(p));
+    let (mut dirs, mut rest): (Vec<Action>, Vec<Action>) = out.into_iter().partition(dir_delete);
+    dirs.sort_by(|a, b| b.path().len().cmp(&a.path().len()).then_with(|| a.path().cmp(b.path())));
+    rest.extend(dirs);
+    (rest, b)
+}
+
+/// Whether a path is a folder (`Work/`): see [`super::files::is_dir`].
+fn is_dir(path: &str) -> bool {
+    path.ends_with('/')
 }
 
 /// Whether `path` is a conflict copy: `Plan (conflict · Pixel 7a · 2026-12-02 10.24).md`,
@@ -394,6 +407,43 @@ mod tests {
         let revived = h(&[("old.md", "")]);
         let theirs = Side { files: &there, moves: &none, tombs: &none, revived: &revived };
         assert_eq!(plan(side(&none, &none, &tombs), theirs, &none), vec![Action::Pull("old.md".into())]);
+    }
+
+    #[test]
+    fn folders_go_across_and_are_deleted_after_their_notes() {
+        // An empty folder on this side only: it goes there.
+        let p = simple(&h(&[("Ideas/", "dir")]), &Hashes::new(), &Hashes::new());
+        assert_eq!(p, vec![Action::Push("Ideas/".into())]);
+        // Deleted here with its notes: the notes first, then the folders, deepest first.
+        let base = h(&[("Work/", "dir"), ("Work/Sub/", "dir"), ("Work/a.md", "1"), ("Work/Sub/b.md", "2"), ("x.md", "3")]);
+        let p = simple(&h(&[("x.md", "3")]), &base, &base);
+        assert_eq!(
+            p,
+            vec![
+                Action::TrashThere("Work/Sub/b.md".into()),
+                Action::TrashThere("Work/a.md".into()),
+                Action::Same("x.md".into()),
+                Action::TrashThere("Work/Sub/".into()),
+                Action::TrashThere("Work/".into()),
+            ]
+        );
+        // A renamed folder: its note is renamed, the new folder made and the old one deleted.
+        let base = h(&[("Old/", "dir"), ("Old/a.md", "1")]);
+        let here = h(&[("New/", "dir"), ("New/a.md", "1")]);
+        assert_eq!(
+            simple(&here, &base, &base),
+            vec![
+                Action::RenameThere { from: "Old/a.md".into(), to: "New/a.md".into() },
+                Action::Push("New/".into()),
+                Action::Same("New/a.md".into()),
+                Action::TrashThere("Old/".into()),
+            ]
+        );
+        // A tombstone never deletes a folder on a new pairing.
+        let none = Hashes::new();
+        let tombs = h(&[("Ideas/", "dir")]);
+        let there = h(&[("Ideas/", "dir")]);
+        assert_eq!(plan(side(&none, &none, &tombs), side(&there, &none, &none), &none), vec![Action::Pull("Ideas/".into())]);
     }
 
     #[test]
