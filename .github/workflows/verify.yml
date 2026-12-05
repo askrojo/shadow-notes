@@ -12,13 +12,13 @@ on:
       milestone:
         description: 'Milestones, for example M0 M1'
         type: string
-        default: M0 M1 M2 M3 M4 M5 M6 M7 M8 M9 M10 M11
+        default: M0 M1 M2 M3 M4 M5 M6 M7 M8 M9 M10 M11 UPGRADE
 
 permissions:
   contents: read
 
 env:
-  M: ${{ inputs.milestone || 'M0 M1 M2 M3 M4 M5 M6 M7 M8 M9 M10 M11' }}
+  M: ${{ inputs.milestone || 'M0 M1 M2 M3 M4 M5 M6 M7 M8 M9 M10 M11 UPGRADE' }}
   NDK_VERSION: 30.0.16248370
 
 jobs:
@@ -124,7 +124,7 @@ jobs:
       # the ones with device checks.
       - name: Milestones
         run: |
-          if [ "${{ matrix.all }}" = true ]; then ms="$M"; else ms=$(echo "$M" | tr ' ' '\n' | grep -vxE 'M0|M1' | tr '\n' ' '); fi
+          if [ "${{ matrix.all }}" = true ]; then ms="$M"; else ms=$(echo "$M" | tr ' ' '\n' | grep -vxE 'M0|M1|UPGRADE' | tr '\n' ' '); fi
           echo "MS=$ms" >> "$GITHUB_ENV"; echo "Running: $ms"
       # Gesture navigation is the images' default.
       - uses: reactivecircus/android-emulator-runner@v2
