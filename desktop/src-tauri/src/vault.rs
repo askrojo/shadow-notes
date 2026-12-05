@@ -443,6 +443,9 @@ impl Vault {
         if !from.exists() {
             return Err(format!("not found: {rel}"));
         }
+        if from.is_dir() && from.parent() == Some(self.root.as_path()) && shadow_core::names::is_inbox(&self.rel_of(&from)) {
+            return Err(shadow_core::names::INBOX_STAYS.into());
+        }
         let slot = self.trash_slot()?;
         let parent = from.parent().map(|p| self.rel_of(p)).unwrap_or_default();
         fs::write(slot.join(FROM), &parent).map_err(err)?;
@@ -878,6 +881,25 @@ mod tests {
         assert_eq!(v.restore(&note.id).unwrap(), "Ideas/Deep/gone.md");
         assert_eq!(v.read_note("Ideas/Deep/gone.md").unwrap(), "keep me");
         assert!(v.delete("").is_err());
+    }
+
+    #[test]
+    fn inbox_cannot_be_deleted_but_what_is_in_it_can() {
+        let (_d, v) = vault();
+        v.write_note("Inbox/Saved page.md", "x", None).unwrap();
+        v.write_note("Inbox/Later/deep.md", "y", None).unwrap();
+        for p in ["Inbox", "Inbox/"] {
+            assert_eq!(v.delete(p).unwrap_err(), "Inbox can't be deleted", "{p}");
+        }
+        assert!(v.root().join("Inbox/Saved page.md").exists());
+        v.delete("Inbox/Saved page.md").unwrap();
+        v.delete("Inbox/Later").unwrap();
+        // A folder named Inbox further down is an ordinary folder, and so is a note named Inbox.
+        v.write_note("Work/Inbox/a.md", "a", None).unwrap();
+        v.delete("Work/Inbox").unwrap();
+        v.write_note("Inbox.md", "note", None).unwrap();
+        v.delete("Inbox.md").unwrap();
+        assert!(v.root().join("Inbox").is_dir());
     }
 
     #[test]

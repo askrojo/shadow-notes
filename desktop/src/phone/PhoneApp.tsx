@@ -9,7 +9,7 @@
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check, ChevronRight, ExternalLink, Folder, FolderInput, FolderOpen, FolderPlus, Folders, Inbox, Menu, MoreVertical, NotebookText, Plus, RefreshCw, RotateCcw, Search as SearchIcon, Settings, Trash2 } from 'lucide-react';
-import { vault, openLink, type HomeData, type HomeRow, type Trashed } from '../vault';
+import { vault, openLink, isInboxFolder, type HomeData, type HomeRow, type Trashed } from '../vault';
 import { onBack, onShare, onLeave, saveShare, reportFirstRow, reportUi, haptic, mark, appVersion } from '../android';
 import { chooseTheme, themeChoice, type ThemeChoice } from '../theme';
 import PhoneSearch from './Search';
@@ -392,6 +392,7 @@ export default function PhoneApp() {
 
   const deleteFolder = async (f: FolderInfo) => {
     setSheet(null);
+    if (isInboxFolder(f.path)) return;
     setDrawer(false);
     hide(f.path, true);
     try {
@@ -859,7 +860,7 @@ export default function PhoneApp() {
           <span className="n">{notesIn(notes, '').length}</span>
         </button>
         {inboxes.map((f) => (
-          <FolderItem key={f.path} f={f} on={filter === f.path} icon={<Inbox />} onPick={() => (pickFolder(f.path), setDrawer(false))} onDelete={() => setSheet({ kind: 'deleteFolder', folder: f })} />
+          <FolderItem key={f.path} f={f} on={filter === f.path} icon={<Inbox />} onPick={() => (pickFolder(f.path), setDrawer(false))} onDelete={isInboxFolder(f.path) ? undefined : () => setSheet({ kind: 'deleteFolder', folder: f })} />
         ))}
         <div className="ph-dsub">{others.length > drawerFolders.length ? 'Recent folders' : 'Folders'}</div>
         {drawerFolders.map((f) => (
@@ -1017,13 +1018,16 @@ export default function PhoneApp() {
   );
 }
 
-function FolderItem({ f, on, icon, onPick, onDelete }: { f: FolderInfo; on: boolean; icon: React.ReactNode; onPick: () => void; onDelete: () => void }) {
+/** A folder in the drawer or in All folders. Press and hold it to delete it; the Inbox has no `onDelete`, so holding it does nothing. */
+function FolderItem({ f, on, icon, onPick, onDelete }: { f: FolderInfo; on: boolean; icon: React.ReactNode; onPick: () => void; onDelete?: () => void }) {
   const timer = useRef<number | undefined>(undefined);
   const held = useRef(false);
   const start = () => {
     held.current = false;
     timer.current = window.setTimeout(() => {
+      // A hold never opens the folder; on the Inbox it does nothing at all.
       held.current = true;
+      if (!onDelete) return;
       haptic('long');
       onDelete();
     }, 550);
@@ -1039,6 +1043,7 @@ function FolderItem({ f, on, icon, onPick, onDelete }: { f: FolderInfo; on: bool
       onContextMenu={(e) => {
         e.preventDefault();
         stop();
+        if (!onDelete) return;
         if (!held.current) onDelete();
         held.current = true;
       }}
@@ -1112,7 +1117,7 @@ function FoldersPanel({
       </div>
       <div className="ph-plist ph-flist">
         {shown.length ? (
-          shown.map((f) => <FolderItem key={f.path} f={f} on={filter === f.path} icon={isInbox(f.path) ? <Inbox /> : <Folder />} onPick={() => onPick(f.path)} onDelete={() => onDelete(f)} />)
+          shown.map((f) => <FolderItem key={f.path} f={f} on={filter === f.path} icon={isInbox(f.path) ? <Inbox /> : <Folder />} onPick={() => onPick(f.path)} onDelete={isInboxFolder(f.path) ? undefined : () => onDelete(f)} />)
         ) : (
           <div className="ph-empty" data-test="folders-none">
             <b>No folder called “{query.trim()}”</b>

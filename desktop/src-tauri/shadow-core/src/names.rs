@@ -128,6 +128,17 @@ pub fn unique_name<'a>(taken: impl IntoIterator<Item = &'a str>, stem: &str, ext
     }
 }
 
+/// The folder at the top of the notes folder where shared pages and highlights land.
+pub const INBOX: &str = "Inbox";
+
+/// Whether `rel` is the Inbox folder itself (not a note or folder inside it). The
+/// Inbox can't be deleted: Share and the browser extension always save into it.
+pub fn is_inbox(rel: &str) -> bool {
+    rel.trim_matches(|c| c == '/' || c == '\\').eq_ignore_ascii_case(INBOX)
+}
+
+pub const INBOX_STAYS: &str = "Inbox can't be deleted";
+
 /// Whether two names are the same name on a case-insensitive file system.
 pub fn same_name(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()

@@ -14,7 +14,7 @@ import {
   Plus,
   X,
 } from 'lucide-react';
-import { parentOf, type Entry, type Trashed } from './vault';
+import { isInboxFolder, parentOf, type Entry, type Trashed } from './vault';
 import { SidebarFooter } from './SidebarFooter';
 
 type Props = {
@@ -432,7 +432,7 @@ export function Sidebar(p: Props) {
           onRename={() => setEditing(menu.entry.path)}
           onNewFolder={() => p.onNewFolder(menu.entry.path)}
           onMoveToTop={parentOf(menu.entry.path) ? () => p.onMove([menu.entry.path], '') : undefined}
-          onDelete={() => p.onDelete([menu.entry.path])}
+          onDelete={isInboxFolder(menu.entry.path) ? undefined : () => p.onDelete([menu.entry.path])}
         />
       )}
     </nav>
@@ -445,7 +445,8 @@ function RowMenu(props: {
   onRename: () => void;
   onNewFolder: () => void;
   onMoveToTop?: () => void;
-  onDelete: () => void;
+  /** Left out for the Inbox, which can't be deleted. */
+  onDelete?: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const { entry, x, y } = props.menu;
@@ -487,7 +488,7 @@ function RowMenu(props: {
       {isFolder && item('New subfolder', FolderPlus, props.onNewFolder)}
       {item('Rename', Pencil, props.onRename)}
       {props.onMoveToTop && item('Move to top level', Folder, props.onMoveToTop)}
-      {item('Move to trash', Trash2, props.onDelete, true)}
+      {props.onDelete && item('Move to trash', Trash2, props.onDelete, true)}
     </div>
   );
 }
