@@ -699,9 +699,13 @@ fn move_into<S: Storage>(notes: &Notes<S>, note: &str, folder: &str) -> Result<S
     let (old_dir, name) = split_path(note);
     let text = String::from_utf8_lossy(&notes.read(note)?).into_owned();
     if !folder.is_empty() {
-        match s.stat(folder)? {
-            Some(e) if e.is_dir => {}
-            _ => return Err(Error::NotFound(folder.to_string())),
+        // Looked up in its parent's listing, not with stat: on Android, asking for a
+        // folder deleted a moment ago throws ("Failed to determine if ... is child")
+        // instead of answering "not there".
+        let (parent, leaf) = split_path(folder);
+        let there = s.list(parent).ok().is_some_and(|l| l.iter().any(|e| e.is_dir && e.name == leaf));
+        if !there {
+            return Err(Error::NotFound(folder.to_string()));
         }
     }
     if old_dir == folder {
