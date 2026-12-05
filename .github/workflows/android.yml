@@ -119,6 +119,10 @@ jobs:
   sign:
     needs: build
     runs-on: ubuntu-latest
+    # The signing key lives in the android-signing environment, which only main and
+    # release tags may use. Pull requests get no environment, so no key: their APK is
+    # signed with a throwaway key.
+    environment: ${{ github.event_name != 'pull_request' && 'android-signing' || '' }}
     outputs:
       signed: ${{ steps.sign.outputs.signed }}
     steps:
