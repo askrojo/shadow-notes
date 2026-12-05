@@ -903,7 +903,12 @@ export default function PhoneApp() {
       {sheet && (
         <>
           <div className="ph-scrim on sheet" onClick={() => setSheet(null)} aria-hidden />
-          <div className="ph-sheet" role="dialog" aria-modal>
+          <div
+            className={`ph-sheet${sheet.kind === 'note' ? '' : sheet.kind === 'newFolder' ? ' ph-dialog ph-dialog-top' : ' ph-dialog'}`}
+            role="dialog"
+            aria-modal
+            data-test={`sheet-${sheet.kind}`}
+          >
             {sheet.kind === 'newFolder' && <NewFolderSheet onCancel={() => setSheet(null)} onCreate={(n) => void newFolder(n)} />}
             {sheet.kind === 'deleteFolder' && (
               <>
