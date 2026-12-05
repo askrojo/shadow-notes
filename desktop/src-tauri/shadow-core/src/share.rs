@@ -711,7 +711,12 @@ fn move_into<S: Storage>(notes: &Notes<S>, note: &str, folder: &str) -> Result<S
     if old_dir == folder {
         return Ok(note.to_string());
     }
-    let there: Vec<String> = s.list(folder)?.into_iter().map(|e| e.name).collect();
+    // Android's folder provider can still list a folder deleted a moment ago in its
+    // parent, then fail on the folder itself: that is a folder that's gone too.
+    let there: Vec<String> = match s.list(folder) {
+        Ok(l) => l.into_iter().map(|e| e.name).collect(),
+        Err(_) => return Err(Error::NotFound(folder.to_string())),
+    };
     let mut moving = note.to_string();
     if there.iter().any(|t| names::same_name(t, name)) {
         let here: Vec<String> = s.list(old_dir)?.into_iter().map(|e| e.name).filter(|n| !names::same_name(n, name)).collect();
