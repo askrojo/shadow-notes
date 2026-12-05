@@ -334,6 +334,9 @@ class M8SyncTest {
      * by sync; Empty Trash here then empties the peer's too at the next sync
      * (verify.sh looks in the peer's folder for the path this logs).
      */
+    /** When the app's last sync ended (ms since 1970), from Home's ui state. */
+    private fun lastSync(): Long = WebShell.Last.ui?.optLong("syncLast") ?: 0L
+
     @Test
     fun test6_trashFollows() {
         ensureHome()
@@ -344,11 +347,12 @@ class M8SyncTest {
         val from = maxOf((48 * density).toInt(), (x * 0.3).toInt())
         device.swipe(from, y, minOf(w - (8 * density).toInt(), from + (w * 0.7).toInt()), y, 40)
         expect("swiping $path did not send it to Trash", 8_000) { uiString("snack")?.contains("to Trash") == true }
+        val deleted = System.currentTimeMillis()
         Log.i(TAG, "trash: $path sent to Trash")
-        // The delete reaches the peer (its own Trash) at the next sync.
-        Thread.sleep(6_000)
-        expect("no sync after the delete", 90_000) { ui("syncTone") == "ok" }
-        Thread.sleep(4_000)
+        // The delete reaches the peer (its own Trash) at the next sync: one that ended
+        // after it (the dot already said "ok" before, so that alone proves nothing).
+        expect("no sync after the delete", 90_000) { ui("syncTone") == "ok" && lastSync() > deleted }
+        Thread.sleep(2_000)
         // Trash > Empty Trash > Empty Trash.
         tapCss("menu")
         expect("the drawer did not open") { ui("drawer") == true }
@@ -363,9 +367,9 @@ class M8SyncTest {
         shot("12-empty-trash-dialog")
         tapCss("confirm")
         expect("the Trash did not empty", 10_000) { (uiInt("trashRows") ?: -1) == 0 }
-        Thread.sleep(6_000)
-        expect("no sync after emptying the Trash", 90_000) { ui("syncTone") == "ok" }
-        Thread.sleep(4_000)
+        val emptied = System.currentTimeMillis()
+        expect("no sync after emptying the Trash", 90_000) { ui("syncTone") == "ok" && lastSync() > emptied }
+        Thread.sleep(2_000)
         backToHome()
         Log.i(TAG, "PASS trash emptied path=$path")
     }
