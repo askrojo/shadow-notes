@@ -630,6 +630,8 @@ export default function PhoneApp() {
         syncDot: at('.ph-sync'),
         syncTone: syncSummary(syncState)?.tone ?? 'none',
         syncLine: syncSummary(syncState)?.text ?? null,
+        // When the last sync ended (ms): a device check waits for a newer one, not just an "ok" dot.
+        syncLast: Math.max(0, ...(syncState?.peers ?? []).map((p) => p.lastSync ?? 0)),
         scan: panel === 'sync' ? at('.sync-main') : null,
         typeCode: panel === 'sync' ? at('[data-test=type-code]') : null,
         codeInput: panel === 'sync' ? at('.sync-code-input') : null,
