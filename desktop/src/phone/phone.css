@@ -137,6 +137,18 @@ html.android body { background: var(--bg); }
   background: var(--bg); border-radius: 24px; padding: 22px 20px 18px; box-shadow: 0 -4px 30px rgba(0, 0, 0, 0.2);
   display: flex; flex-direction: column;
 }
+/* A question (Delete folder, Empty Trash) is a dialog in the middle of the screen,
+   not a sheet at the bottom. New folder sits high up, at a fixed distance from the
+   top, so the keyboard coming up under it never moves it. A note's actions stay a
+   sheet at the bottom, where the thumb is. */
+.ph-sheet.ph-dialog {
+  top: 50%; bottom: auto; left: 24px; right: 24px; max-width: 400px; border-radius: 28px; padding: 24px 22px 20px;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.25); transform: translateY(-50%); animation: ph-pop-mid 0.16s cubic-bezier(0.2, 0, 0, 1) both;
+}
+.ph-sheet.ph-dialog-top { top: 88px; transform: none; animation-name: ph-pop; }
+@media (max-height: 560px) { .ph-sheet.ph-dialog-top { top: 12px; } }
+@keyframes ph-pop-mid { from { opacity: 0; transform: translateY(-50%) scale(0.96); } to { opacity: 1; transform: translateY(-50%); } }
+@keyframes ph-pop { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: none; } }
 .ph-sheet form { display: flex; flex-direction: column; }
 .ph-sheet b { font-size: 17px; }
 .ph-sheet p { margin: 0; color: var(--muted); font-size: 14.5px; line-height: 1.5; }
@@ -297,6 +309,6 @@ html.ime .ph-short .ph-fab { display: none; }
 @keyframes ph-slide-out-mid { from { transform: translateX(-50%); } to { transform: translateX(50vw); } }
 @keyframes ph-rise { from { transform: translateY(16px); } to { transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) {
-  .ph-motion .ph-panel, .ph-motion .ph-searching, .ph-motion .ph-editor, .ph-panel.leaving { animation: none !important; }
+  .ph-motion .ph-panel, .ph-motion .ph-searching, .ph-motion .ph-editor, .ph-panel.leaving, .ph-sheet.ph-dialog { animation: none !important; }
 }
 }
