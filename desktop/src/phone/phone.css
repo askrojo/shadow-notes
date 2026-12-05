@@ -36,8 +36,8 @@ html.android body { background: var(--bg); }
 
 /* Home */
 .ph-home { position: relative; height: 100%; display: flex; flex-direction: column; }
-.ph-top { flex: none; padding-top: 8px; }
-.ph-search { margin: 0 16px 10px; height: 52px; border-radius: 26px; background: var(--panel); display: flex; align-items: center; padding: 0 6px; }
+.ph-top { flex: none; padding-top: 12px; }
+.ph-search { margin: 0 16px 16px; height: 52px; border-radius: 26px; background: var(--panel); display: flex; align-items: center; padding: 0 6px; }
 .ph-icon { width: 44px; height: 44px; border-radius: 22px; display: grid; place-items: center; flex: none; }
 .ph-icon:active { background: var(--hover); }
 .ph-search-text { flex: 1; height: 44px; text-align: left; color: var(--muted) !important; font-size: 16px; padding: 0 4px; }
@@ -51,7 +51,8 @@ html.android body { background: var(--bg); }
 .ph-sync.error { background: var(--danger-bg) !important; }
 .ph-sync.error i { background: var(--accent); }
 .ph-sync.none i { background: transparent; border: 1.5px solid var(--muted); }
-.ph-chips { display: flex; padding: 0 16px 8px; overflow-x: auto; scrollbar-width: none; }
+/* Room under the chips, so the list (and a row scrolled under them) doesn't touch them. */
+.ph-chips { display: flex; padding: 0 16px 14px; overflow-x: auto; scrollbar-width: none; }
 .ph-chips::-webkit-scrollbar { display: none; }
 .ph-chip { height: 34px; border-radius: 17px; border: 1px solid var(--line) !important; padding: 0 14px; font-size: 14px; font-weight: 500; white-space: nowrap; flex: none; }
 .ph-chip.on { background: var(--text) !important; color: var(--bg) !important; border-color: var(--text) !important; }
@@ -85,12 +86,14 @@ html.android body { background: var(--bg); }
 .ph-select { padding-bottom: 32px; }
 
 .ph-fab {
-  position: absolute; right: 16px; bottom: 20px; height: 56px; border-radius: 18px;
+  /* A pill like the search bar and the chips (one shape on Home), the search bar's
+     height, and well clear of the gesture bar. */
+  position: absolute; right: 16px; bottom: 32px; height: 52px; border-radius: 26px;
   background: var(--accent) !important; color: #fff !important; display: flex; align-items: center;
   padding: 0 22px 0 18px; font-weight: 600; font-size: 16px; box-shadow: 0 6px 16px rgba(227, 66, 52, 0.35);
   transition: bottom 0.2s;
 }
-.ph-fab.lifted { bottom: 84px; }
+.ph-fab.lifted { bottom: 92px; }
 .ph-fab svg { stroke-width: 2.4; }
 
 /* The open note */

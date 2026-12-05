@@ -88,15 +88,20 @@ export default function PhoneApp() {
   const [panel, setPanel] = useState<Panel | null>(null);
   /** The panel just closed, kept a moment so it can slide away instead of vanishing. */
   const [leaving, setLeaving] = useState<Panel | null>(null);
-  const lastPanel = useRef<Panel | null>(null);
+  // Set while rendering, not in an effect: an effect runs after the frame is drawn,
+  // so the panel would vanish for a frame and then come back to slide away (a
+  // flicker on the way back from Trash and Settings), and it would come back
+  // remounted, its list empty again.
+  const [lastPanel, setLastPanel] = useState<Panel | null>(null);
+  if (lastPanel !== panel) {
+    setLastPanel(panel);
+    if (lastPanel && lastPanel !== 'sync') setLeaving(lastPanel);
+  }
   useEffect(() => {
-    const was = lastPanel.current;
-    lastPanel.current = panel;
-    if (!was || was === panel || was === 'sync') return;
-    setLeaving(was);
-    const t = window.setTimeout(() => setLeaving((l) => (l === was ? null : l)), 220);
+    if (!leaving) return;
+    const t = window.setTimeout(() => setLeaving((l) => (l === leaving ? null : l)), 220);
     return () => window.clearTimeout(t);
-  }, [panel]);
+  }, [leaving]);
   /** Screens fade in as they change, but not on the way in: the first screen (and
       the saved one shown before it) must not blink. */
   const [motion, setMotion] = useState(false);
@@ -1313,7 +1318,7 @@ function NoteList({
   const visible = visibleItems(items, view.top, view.height);
   return (
     <div className="ph-list" ref={box} role="list" data-test="list">
-      <div style={{ height: height + 96, position: 'relative' }}>
+      <div style={{ height: height + 108, position: 'relative' }}>
         {visible.map((it) =>
           it.kind === 'header' ? (
             <div key={it.key} className="ph-group" style={{ top: it.top, height: it.height }} role="presentation">
