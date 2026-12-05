@@ -209,14 +209,15 @@ class M6SearchTrashSettingsTest {
         tapCss(item)
     }
 
-    /** Swipes Home's first row to the left (to Trash). Returns its path. */
+    /** Swipes Home's first row to the right (to Trash). Returns its path. */
     private fun swipeFirstRow(): String {
         val path = uiString("rowPath") ?: run { fail("no row on Home (ui: ${WebShell.Last.ui})"); "" }
         val (x, y) = point("row")
         val w = ctx.resources.displayMetrics.widthPixels
-        val from = minOf(w - (24 * density).toInt(), x + (x * 0.8).toInt())
-        device.swipe(from, y, (from * 0.2).toInt(), y, 40)
-        expect("swiping $path left did not send it to Trash", 8_000) { uiString("snack")?.contains("to Trash") == true }
+        // Clear of the left edge, where Android's Back gesture starts.
+        val from = maxOf((48 * density).toInt(), (x * 0.3).toInt())
+        device.swipe(from, y, minOf(w - (8 * density).toInt(), from + (w * 0.7).toInt()), y, 40)
+        expect("swiping $path right did not send it to Trash", 8_000) { uiString("snack")?.contains("to Trash") == true }
         Thread.sleep(800)
         return path
     }
@@ -312,8 +313,10 @@ class M6SearchTrashSettingsTest {
         shot("6-empty-trash-ask")
         tapCss("confirm")
         expect("Trash is not empty after Empty trash") { uiInt("trashRows") == 0 }
-        val left = sh("ls -A $root/.trash").lines().map { it.trim() }.filter { it.isNotEmpty() && !it.contains("No such file") }
+        // Only .cleared stays: the list of what left the Trash, for a paired device (sync).
+        val left = sh("ls -A $root/.trash").lines().map { it.trim() }.filter { it.isNotEmpty() && !it.contains("No such file") && it != ".cleared" }
         assertEquals("things left in .trash/ after Empty trash", emptyList<String>(), left)
+        assertTrue("Empty trash noted nothing for a paired device", sh("cat $root/.trash/.cleared").contains(a.substringAfterLast('/').removeSuffix(".md")))
         assertTrue("$a or $b came back", a !in notes() && b !in notes())
         Thread.sleep(800)
         shot("7-trash-empty")

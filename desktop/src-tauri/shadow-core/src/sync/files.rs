@@ -215,6 +215,19 @@ pub fn trash(f: &Folder, rel: &str, expect: &str, now_ms: i64) -> Result<bool> {
     })
 }
 
+/// What left this device's Trash lately, for the other device (see [`trash::Cleared`]).
+pub fn cleared(f: &Folder, now_ms: i64) -> Vec<trash::Cleared> {
+    f.locked(|| trash::cleared(f.s(), now_ms))
+}
+
+/// Removes from this Trash what the other device cleared from its own. Returns how many items went.
+pub fn apply_cleared(f: &Folder, theirs: &[trash::Cleared], now_ms: i64) -> Result<usize> {
+    if theirs.is_empty() {
+        return Ok(0);
+    }
+    f.locked(|| trash::apply_cleared(f.s(), theirs, now_ms)).map_err(err)
+}
+
 fn remove_empty_dir(s: &dyn Storage, dir: &str) -> Result<bool> {
     match s.stat(dir).map_err(err)? {
         None => return Ok(true),

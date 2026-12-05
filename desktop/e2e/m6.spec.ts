@@ -42,13 +42,13 @@ async function fromDrawer(page: Page, item: 'Trash' | 'Settings') {
   await page.waitForTimeout(300); // the drawer's scrim fading out
 }
 
-async function swipeLeft(page: Page, path: string) {
+async function swipeRight(page: Page, path: string) {
   await row(page, path).scrollIntoViewIfNeeded();
   const box = (await row(page, path).boundingBox())!;
   const y = box.y + box.height / 2;
-  await page.mouse.move(box.x + box.width - 20, y);
+  await page.mouse.move(box.x + 40, y);
   await page.mouse.down();
-  for (let i = 1; i <= 10; i++) await page.mouse.move(box.x + box.width - 20 - (box.width * 0.7 * i) / 10, y);
+  for (let i = 1; i <= 10; i++) await page.mouse.move(box.x + 40 + (box.width * 0.7 * i) / 10, y);
   await page.mouse.up();
   await expect(row(page, path)).toHaveCount(0);
   await expect(page.locator('.ph-snack')).toContainText('to Trash');
@@ -117,8 +117,8 @@ test('no results: says so, and search sees changes made outside the app and rena
 
 test('restore: Trash lists what was deleted with the days left; Restore puts it back, Undo sends it back', async ({ page }) => {
   await openHome(page);
-  await swipeLeft(page, 'Personal/Groceries.md');
-  await swipeLeft(page, 'Inbox/How to price a SaaS product.md');
+  await swipeRight(page, 'Personal/Groceries.md');
+  await swipeRight(page, 'Inbox/How to price a SaaS product.md');
   await fromDrawer(page, 'Trash');
   const trash = page.locator('[data-test=trash]');
   await expect(trash).toContainText('Notes here are removed for good after 30 days.');
@@ -150,8 +150,8 @@ test('Empty trash: asks first, Cancel keeps everything, then Trash is empty for 
   await expect(page.locator('[data-test=empty-trash]')).toHaveCount(0);
   await shot(page, 'trash-empty');
   expect(await back(page)).toBe(true);
-  await swipeLeft(page, 'Personal/Groceries.md');
-  await swipeLeft(page, 'Inbox/How to price a SaaS product.md');
+  await swipeRight(page, 'Personal/Groceries.md');
+  await swipeRight(page, 'Inbox/How to price a SaaS product.md');
   await fromDrawer(page, 'Trash');
   await expect(page.locator('[data-test=trash] .ph-trow')).toHaveCount(2);
   await page.locator('[data-test=empty-trash]').click();

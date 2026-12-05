@@ -125,6 +125,33 @@ export function recentFolders(folders: FolderInfo[], picks: Record<string, numbe
   return others.filter((f) => chosen.has(f.path));
 }
 
+/**
+ * The folders the chips (or the drawer) show, as paths, kept in the same order for
+ * the whole time the app is open so nothing jumps about while you switch: picked
+ * once from [`recentFolders`] when the notes first load (`prev` null), then only
+ * changed by adding at the end, never by reordering. A folder opened from All
+ * folders or just made (`keep`) is added at the end; a new folder is too while
+ * there is room for `n`. A deleted one stays in the list (the caller shows only
+ * folders that exist), so it comes back in its place. The next start picks afresh.
+ */
+export function sessionFolders(prev: string[] | null, folders: FolderInfo[], picks: Record<string, number>, n: number, keep = ''): string[] {
+  if (!prev) return recentFolders(folders, picks, n, keep).map((f) => f.path);
+  const others = folders.filter((f) => !isInbox(f.path));
+  const exists = new Set(others.map((f) => f.path));
+  // A folder that is gone keeps its place (hidden by the caller), so Undo after a
+  // delete puts its chip back where it was.
+  const out = [...prev];
+  if (keep && exists.has(keep) && !out.includes(keep)) out.push(keep);
+  const shown = out.filter((p) => exists.has(p)).length;
+  if (shown < n) {
+    const have = new Set(out);
+    const score = (f: FolderInfo) => Math.max(f.last, picks[f.path] ?? 0);
+    const extra = others.filter((f) => !have.has(f.path)).sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+    for (const f of extra.slice(0, n - shown)) out.push(f.path);
+  }
+  return out.length === prev.length && out.every((p, i) => p === prev[i]) ? prev : out;
+}
+
 /** Folders whose name has every word of `query` (the All folders search). */
 export function matchFolders(folders: FolderInfo[], query: string): FolderInfo[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);

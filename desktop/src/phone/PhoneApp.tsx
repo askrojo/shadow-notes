@@ -7,9 +7,9 @@
 // (one pane) the open note. On Home, and always in two panes, it leaves the app;
 // it never clears the note in the right pane.
 
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check, ChevronRight, ExternalLink, Folder, FolderInput, FolderOpen, FolderPlus, Folders, Inbox, Menu, MoreVertical, NotebookText, Plus, RefreshCw, RotateCcw, Search as SearchIcon, Settings, Trash2 } from 'lucide-react';
-import { vault, openLink, type HomeData, type HomeRow, type Trashed } from '../vault';
+import { vault, openLink, isInboxFolder, type HomeData, type HomeRow, type Trashed } from '../vault';
 import { onBack, onShare, onLeave, saveShare, reportFirstRow, reportUi, haptic, mark, appVersion } from '../android';
 import { isAndroid } from '../platform';
 import { chooseTheme, themeChoice, type ThemeChoice } from '../theme';
@@ -26,6 +26,7 @@ import {
   topFolders,
   recentFolders,
   shellSignature,
+  sessionFolders,
   matchFolders,
   CHIP_FOLDERS,
   DRAWER_FOLDERS,
@@ -223,11 +224,29 @@ export default function PhoneApp() {
     const on = chipsRef.current?.querySelector<HTMLElement>('.ph-chip.on');
     if (on && chipsRef.current) {
       const box = chipsRef.current;
-      if (on.offsetLeft < box.scrollLeft || on.offsetLeft + on.offsetWidth > box.scrollLeft + box.clientWidth) box.scrollLeft = on.offsetLeft - 16;
+      if (on.offsetLeft < box.scrollLeft || on.offsetLeft + on.offsetWidth > box.scrollLeft + box.clientWidth) {
+        const left = Math.max(0, on.offsetLeft - 16);
+        if (typeof box.scrollTo === 'function') box.scrollTo({ left, behavior: 'smooth' });
+        else box.scrollLeft = left;
+      }
     }
   }, [filter, data]);
-  const chipFolders = useMemo(() => recentFolders(folders, picks, CHIP_FOLDERS, filter), [folders, picks, filter]);
-  const drawerFolders = useMemo(() => recentFolders(folders, picks, DRAWER_FOLDERS, filter), [folders, picks, filter]);
+  // The chips and the drawer's folders keep one order while the app is open
+  // (sessionFolders): switching folders never reshuffles them.
+  const chipOrder = useRef<string[] | null>(null);
+  /** How far each list (all notes, or a folder) was scrolled, kept while the app is open. */
+  const listScrolls = useRef(new Map<string, number>());
+  const drawerOrder = useRef<string[] | null>(null);
+  const chipFolders = useMemo(() => {
+    if (!data) return [];
+    chipOrder.current = sessionFolders(chipOrder.current, folders, picks, CHIP_FOLDERS, filter);
+    return chipOrder.current.map((p) => folders.find((f) => f.path === p)!).filter(Boolean);
+  }, [data, folders, picks, filter]);
+  const drawerFolders = useMemo(() => {
+    if (!data) return [];
+    drawerOrder.current = sessionFolders(drawerOrder.current, folders, picks, DRAWER_FOLDERS, filter);
+    return drawerOrder.current.map((p) => folders.find((f) => f.path === p)!).filter(Boolean);
+  }, [data, folders, picks, filter]);
   const shown = useMemo(() => notesIn(notes, filter), [notes, filter]);
   const allPaths = useMemo(() => notes.map((n) => n.path), [notes]);
   useEffect(() => {
@@ -409,6 +428,7 @@ export default function PhoneApp() {
 
   const deleteFolder = async (f: FolderInfo) => {
     setSheet(null);
+    if (isInboxFolder(f.path)) return;
     setDrawer(false);
     hide(f.path, true);
     try {
@@ -783,7 +803,7 @@ export default function PhoneApp() {
           )}
         </div>
       ) : (
-        <NoteList key={`list:${filter}`} rows={shown} now={now} tags={!filter} selected={twoPane ? open?.path ?? null : null} onOpen={(p) => void openNote(p)} onTrash={(p) => void trashNote(p)} onMenu={(p) => setSheet({ kind: 'note', path: p, step: 'menu' })} />
+        <NoteList scrollKey={filter} scrolls={listScrolls.current} rows={shown} now={now} tags={!filter} selected={twoPane ? open?.path ?? null : null} onOpen={(p) => void openNote(p)} onTrash={(p) => void trashNote(p)} onMenu={(p) => setSheet({ kind: 'note', path: p, step: 'menu' })} />
       )}
       <button className={`ph-fab${snack ? ' lifted' : ''}`} onClick={() => void newNote()} aria-label="New note">
         <Plus />
@@ -933,7 +953,7 @@ export default function PhoneApp() {
           <span className="n">{notesIn(notes, '').length}</span>
         </button>
         {inboxes.map((f) => (
-          <FolderItem key={f.path} f={f} on={filter === f.path} icon={<Inbox />} onPick={() => (pickFolder(f.path), setDrawer(false))} onDelete={() => setSheet({ kind: 'deleteFolder', folder: f })} />
+          <FolderItem key={f.path} f={f} on={filter === f.path} icon={<Inbox />} onPick={() => (pickFolder(f.path), setDrawer(false))} onDelete={isInboxFolder(f.path) ? undefined : () => setSheet({ kind: 'deleteFolder', folder: f })} />
         ))}
         <div className="ph-dsub">{others.length > drawerFolders.length ? 'Recent folders' : 'Folders'}</div>
         {drawerFolders.map((f) => (
@@ -976,7 +996,12 @@ export default function PhoneApp() {
       {sheet && (
         <>
           <div className="ph-scrim on sheet" onClick={() => setSheet(null)} aria-hidden />
-          <div className="ph-sheet" role="dialog" aria-modal>
+          <div
+            className={`ph-sheet${sheet.kind === 'note' ? '' : sheet.kind === 'newFolder' ? ' ph-dialog ph-dialog-top' : ' ph-dialog'}`}
+            role="dialog"
+            aria-modal
+            data-test={`sheet-${sheet.kind}`}
+          >
             {sheet.kind === 'newFolder' && <NewFolderSheet onCancel={() => setSheet(null)} onCreate={(n) => void newFolder(n)} />}
             {sheet.kind === 'deleteFolder' && (
               <>
@@ -1091,13 +1116,16 @@ export default function PhoneApp() {
   );
 }
 
-function FolderItem({ f, on, icon, onPick, onDelete }: { f: FolderInfo; on: boolean; icon: React.ReactNode; onPick: () => void; onDelete: () => void }) {
+/** A folder in the drawer or in All folders. Press and hold it to delete it; the Inbox has no `onDelete`, so holding it does nothing. */
+function FolderItem({ f, on, icon, onPick, onDelete }: { f: FolderInfo; on: boolean; icon: React.ReactNode; onPick: () => void; onDelete?: () => void }) {
   const timer = useRef<number | undefined>(undefined);
   const held = useRef(false);
   const start = () => {
     held.current = false;
     timer.current = window.setTimeout(() => {
+      // A hold never opens the folder; on the Inbox it does nothing at all.
       held.current = true;
+      if (!onDelete) return;
       haptic('long');
       onDelete();
     }, 550);
@@ -1113,6 +1141,7 @@ function FolderItem({ f, on, icon, onPick, onDelete }: { f: FolderInfo; on: bool
       onContextMenu={(e) => {
         e.preventDefault();
         stop();
+        if (!onDelete) return;
         if (!held.current) onDelete();
         held.current = true;
       }}
@@ -1186,7 +1215,7 @@ function FoldersPanel({
       </div>
       <div className="ph-plist ph-flist">
         {shown.length ? (
-          shown.map((f) => <FolderItem key={f.path} f={f} on={filter === f.path} icon={isInbox(f.path) ? <Inbox /> : <Folder />} onPick={() => onPick(f.path)} onDelete={() => onDelete(f)} />)
+          shown.map((f) => <FolderItem key={f.path} f={f} on={filter === f.path} icon={isInbox(f.path) ? <Inbox /> : <Folder />} onPick={() => onPick(f.path)} onDelete={isInboxFolder(f.path) ? undefined : () => onDelete(f)} />)
         ) : (
           <div className="ph-empty" data-test="folders-none">
             <b>No folder called “{query.trim()}”</b>
@@ -1224,6 +1253,8 @@ function NewFolderSheet({ onCancel, onCreate }: { onCancel: () => void; onCreate
 
 /** The virtual list: only the rows near the screen are in the page. */
 function NoteList({
+  scrollKey,
+  scrolls,
   rows,
   now,
   tags,
@@ -1232,6 +1263,9 @@ function NoteList({
   onTrash,
   onMenu,
 }: {
+  /** Which list this is ('' all notes, or a folder): the list stays the same element when you switch, and each keeps its own scroll. */
+  scrollKey: string;
+  scrolls: Map<string, number>;
   rows: HomeRow[];
   now: number;
   tags: boolean;
@@ -1243,11 +1277,23 @@ function NoteList({
   const box = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ top: 0, height: 800 });
   const { items, height } = useMemo(() => layoutItems(rows, now, tags), [rows, now, tags]);
+  const key = useRef(scrollKey);
+  // Another folder: swap the rows in place (no new list, no blank frame) and put
+  // back where that folder's list was scrolled to, before the screen is drawn.
+  useLayoutEffect(() => {
+    key.current = scrollKey;
+    const el = box.current;
+    if (!el) return;
+    const top = scrolls.get(scrollKey) ?? 0;
+    if (el.scrollTop !== top) el.scrollTop = top;
+    setView((v) => (v.top === el.scrollTop ? v : { ...v, top: el.scrollTop }));
+  }, [scrollKey, scrolls]);
   useEffect(() => {
     const el = box.current;
     if (!el) return;
     let frame = 0;
     const on = () => {
+      scrolls.set(key.current, el.scrollTop);
       cancelAnimationFrame(frame);
       // Never more than the window: while the page's styles are still arriving the
       // list isn't a scroll box yet and is as tall as all its rows, and drawing all
@@ -1263,7 +1309,7 @@ function NoteList({
       ro.disconnect();
       cancelAnimationFrame(frame);
     };
-  }, []);
+  }, [scrolls]);
   const visible = visibleItems(items, view.top, view.height);
   return (
     <div className="ph-list" ref={box} role="list" data-test="list">
@@ -1283,8 +1329,9 @@ function NoteList({
 }
 
 /**
- * A note on Home. Swipe it left or right to send it to Trash (like Google
- * Messages); press and hold it for Move to folder and Move to Trash.
+ * A note on Home. Swipe it right to send it to Trash; a swipe to the left does
+ * nothing for now (kept free for a later action). Press and hold it for Move to
+ * folder and Move to Trash.
  */
 function NoteRow({
   item,
@@ -1311,7 +1358,7 @@ function NoteRow({
   const hold = useRef<number | undefined>(undefined);
   const past = useRef(false);
   const [dx, setDx] = useState(0);
-  const [gone, setGone] = useState<0 | 1 | -1>(0);
+  const [gone, setGone] = useState(false);
   const stopHold = () => window.clearTimeout(hold.current);
   const reset = () => {
     stopHold();
@@ -1328,17 +1375,16 @@ function NoteRow({
     haptic('long');
     onMenu(row.path);
   };
-  const side = dx > 0 ? 'right' : 'left';
   return (
     <div className="ph-slot" style={{ top: item.top, height: item.height }} role="listitem">
-      <div className={`ph-swipe-bg ${gone ? (gone > 0 ? 'right' : 'left') : side}`} aria-hidden>
+      <div className="ph-swipe-bg" aria-hidden>
         <Trash2 />
         Trash
       </div>
       <div
         ref={el}
         className={`ph-row${selected ? ' sel' : ''}${start.current?.swiping ? ' dragging' : ''}${gone ? ' gone' : ''}`}
-        style={{ transform: gone ? `translateX(${gone * 110}%)` : dx ? `translateX(${dx}px)` : undefined }}
+        style={{ transform: gone ? 'translateX(110%)' : dx ? `translateX(${dx}px)` : undefined }}
         tabIndex={0}
         role="button"
         aria-label={`${titleOf(row.path)}${tag ? `, in ${tag}` : ''}`}
@@ -1373,14 +1419,17 @@ function NoteRow({
               return;
             } else return;
           }
+          // Only a swipe to the right moves the row; a drag to the left is
+          // still taken as a swipe (no scroll, no open) but leaves it in place.
+          const right = Math.max(0, ddx);
           const w = el.current?.offsetWidth ?? 360;
-          const over = Math.abs(ddx) > w * 0.35;
+          const over = right > w * 0.35;
           if (over !== past.current) {
             past.current = over;
             if (over) haptic('tick');
           }
           last.current = { x: e.clientX, t: e.timeStamp };
-          setDx(ddx);
+          setDx(right);
         }}
         onPointerUp={(e) => {
           stopHold();
@@ -1389,9 +1438,9 @@ function NoteRow({
             const w = el.current?.offsetWidth ?? 360;
             const dt = Math.max(1, e.timeStamp - last.current.t);
             const speed = (e.clientX - last.current.x) / dt;
-            const fling = Math.abs(dx) > w * 0.15 && Math.abs(speed) > 0.5 && Math.sign(speed) === Math.sign(dx);
-            if (Math.abs(dx) > w * 0.35 || fling) {
-              setGone(dx > 0 ? 1 : -1);
+            const fling = dx > w * 0.15 && speed > 0.5;
+            if (dx > w * 0.35 || fling) {
+              setGone(true);
               window.setTimeout(() => onTrash(row.path), 160);
             } else setDx(0);
             start.current = null;

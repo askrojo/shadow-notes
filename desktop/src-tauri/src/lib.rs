@@ -119,17 +119,26 @@ fn list_trash(v: F) -> Result<Vec<Trashed>> {
 
 #[tauri::command(async)]
 fn restore_entry(v: F, s: Sync, id: String) -> Result<String> {
-    touched(&s, v.restore(&id))
+    cleared(&s, v.restore(&id))
+}
+
+/// Something left the Trash: a sync soon tells paired devices, so their Trash
+/// follows (on Windows too, where the folder watcher never looks in the Trash).
+fn cleared<T>(s: &Sync, r: Result<T>) -> Result<T> {
+    if r.is_ok() {
+        s.poke();
+    }
+    r
 }
 
 #[tauri::command(async)]
-fn delete_forever(v: F, id: String) -> Result<()> {
-    v.delete_forever(&id)
+fn delete_forever(v: F, s: Sync, id: String) -> Result<()> {
+    cleared(&s, v.delete_forever(&id))
 }
 
 #[tauri::command(async)]
-fn empty_trash(v: F) -> Result<()> {
-    v.empty_trash()
+fn empty_trash(v: F, s: Sync) -> Result<()> {
+    cleared(&s, v.empty_trash())
 }
 
 #[tauri::command(async)]

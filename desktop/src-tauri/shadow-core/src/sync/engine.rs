@@ -15,6 +15,7 @@ use super::plan::{self, Action, Hashes, Moves, Side};
 use super::state::{hex, id_of, unhex, Peer, Private, Settings, Store};
 use super::wire::{self, Channel};
 use crate::time::Stamp;
+use crate::trash::Cleared;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
@@ -61,6 +62,9 @@ enum Req {
         base: Hashes,
         #[serde(default)]
         conflicts: usize,
+        /// What left the asking device's Trash lately (round 3; older versions leave it out).
+        #[serde(default)]
+        cleared: Vec<Cleared>,
     },
     Bye,
 }
@@ -77,6 +81,9 @@ enum Resp {
         tombs: Hashes,
         #[serde(default)]
         revived: Hashes,
+        /// What left this device's Trash lately (round 3; older versions leave it out).
+        #[serde(default)]
+        cleared: Vec<Cleared>,
     },
     /// Followed by the file's bytes.
     Blob,
@@ -139,6 +146,8 @@ pub struct Report {
     pub renamed: usize,
     pub merged: usize,
     pub conflicts: usize,
+    /// Items removed from this Trash because the other device cleared them from its own.
+    pub cleared: usize,
 }
 
 /// What a pairing QR code says.
@@ -994,7 +1003,7 @@ impl Engine {
         self.remember(&peer.id, Some(&name), Some(&addr), None);
 
         ch.send(&Req::Manifest)?;
-        let Resp::Manifest { files: there, moves: their_moves, tombs: their_tombs, revived: their_revived } = ch.recv()? else { return Err("unexpected answer".into()) };
+        let Resp::Manifest { files: there, moves: their_moves, tombs: their_tombs, revived: their_revived, cleared: their_cleared } = ch.recv()? else { return Err("unexpected answer".into()) };
         let mine = self.sides(&folder, &peer.id)?;
         let here = mine.files.clone();
         let base = self.store.base(&peer.id);
@@ -1140,7 +1149,12 @@ impl Engine {
                 keep_old(&mut next, &p);
             }
         }
-        ch.send(&Req::Finish { base: next.clone(), conflicts: report.conflicts })?;
+        // The Trash: what they cleared goes from here too, then they hear what this one cleared.
+        report.cleared = files::apply_cleared(&folder, &their_cleared, now_ms() as i64).unwrap_or_else(|e| {
+            eprintln!("shadow notes: sync couldn't tidy the Trash: {e}");
+            0
+        });
+        ch.send(&Req::Finish { base: next.clone(), conflicts: report.conflicts, cleared: files::cleared(&folder, now_ms() as i64) })?;
         let Resp::Ok = ch.recv()? else { return Err("the other device didn't finish".into()) };
         // Wait for the other side to let go, so a sync straight after this one isn't turned away as busy.
         if ch.send(&Req::Bye).is_ok() {
@@ -1245,7 +1259,8 @@ impl Engine {
                 }
                 Req::Manifest => {
                     let m = self.sides(folder.as_ref().map_err(|e| e.clone())?, &peer.id)?;
-                    ch.send(&Resp::Manifest { files: m.files, moves: m.moves, tombs: m.tombs, revived: m.revived })?;
+                    let cleared = folder.as_ref().map(|f| files::cleared(f, now())).unwrap_or_default();
+                    ch.send(&Resp::Manifest { files: m.files, moves: m.moves, tombs: m.tombs, revived: m.revived, cleared })?;
                 }
                 Req::Get { path, hash } => match folder.as_ref().map(|f| files::read(f, &path, &hash)) {
                     Ok(Ok(Some(bytes))) => {
@@ -1273,9 +1288,12 @@ impl Engine {
                     }
                     ch.send(&if ok { Resp::Ok } else { Resp::Stale })?;
                 }
-                Req::Finish { base, conflicts } => {
+                Req::Finish { base, conflicts, cleared } => {
                     if let Ok(f) = &folder {
                         self.save_base(f, &peer.id, &base);
+                        if let Err(e) = files::apply_cleared(f, &cleared, now()) {
+                            eprintln!("shadow notes: sync couldn't tidy the Trash: {e}");
+                        }
                     }
                     self.remember(&peer.id, None, None, Some(now_ms()));
                     ch.send(&Resp::Ok)?;
@@ -1397,4 +1415,27 @@ pub fn sync_once(folder: Folder, private: Box<dyn Private>) -> Result<usize> {
     let n = engine.sync_all();
     engine.stop();
     Ok(n)
+}
+
+#[cfg(test)]
+mod older_versions {
+    use super::*;
+
+    #[test]
+    fn messages_without_the_trash_list_still_read() {
+        // What shadow notes 1.3.0 sends: no `cleared`.
+        let m: Resp = serde_json::from_str(r#"{"t":"manifest","files":{"a.md":"x"},"moves":{},"tombs":{},"revived":{}}"#).unwrap();
+        assert!(matches!(m, Resp::Manifest { cleared, .. } if cleared.is_empty()));
+        let f: Req = serde_json::from_str(r#"{"t":"finish","base":{},"conflicts":0}"#).unwrap();
+        assert!(matches!(f, Req::Finish { cleared, .. } if cleared.is_empty()));
+        // And what this version sends, an older one reads (unknown fields are skipped).
+        let new = serde_json::to_string(&Req::Finish { base: Hashes::new(), conflicts: 0, cleared: vec![Cleared { path: "a.md".into(), hash: "h".into(), ms: 1 }] }).unwrap();
+        #[derive(Deserialize)]
+        #[serde(tag = "t", rename_all = "camelCase")]
+        enum Old {
+            #[allow(dead_code)]
+            Finish { base: Hashes, conflicts: usize },
+        }
+        assert!(serde_json::from_str::<Old>(&new).is_ok(), "{new}");
+    }
 }

@@ -9,7 +9,7 @@ import { ago } from './time';
 import { Shortcuts } from './Shortcuts';
 import { Updates } from './Updates';
 import { NoteEditor, type EditorHandle, type SaveState } from './NoteEditor';
-import { type Update, vault, parentOf, titleOf, isPreview, revealWindow, changedByApp, type Changes, type Entry, type Trashed } from './vault';
+import { type Update, vault, parentOf, titleOf, isInboxFolder, isPreview, revealWindow, changedByApp, type Changes, type Entry, type Trashed } from './vault';
 import { linkTarget, resolveWikilink } from './wikilinks';
 import { syncTitleBar } from './theme';
 import { saveFiles, filesOf, markdownFor, cardFor, screenshotName, type CardContent } from './media';
@@ -479,7 +479,9 @@ export default function App() {
   };
 
   const remove = async (paths: string[]) => {
-    const items = outermost(paths);
+    // The Inbox stays (Delete key, a selection or a drag to Trash may include it).
+    const items = outermost(paths).filter((p) => !isInboxFolder(p));
+    if (!items.length) return;
     if (active && items.some((p) => isUnder(active, p))) await flush();
     const done: string[] = [];
     let error: unknown = null;

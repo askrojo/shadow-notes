@@ -39,15 +39,6 @@ async function listOrder(page: Page): Promise<string[]> {
 
 const row = (page: Page, path: string) => page.locator(`.ph-row[data-path="${path}"]`);
 
-async function swipeLeft(page: Page, path: string) {
-  const box = (await row(page, path).boundingBox())!;
-  const y = box.y + box.height / 2;
-  await page.mouse.move(box.x + box.width - 20, y);
-  await page.mouse.down();
-  for (let i = 1; i <= 10; i++) await page.mouse.move(box.x + box.width - 20 - (box.width * 0.7 * i) / 10, y);
-  await page.mouse.up();
-}
-
 async function swipeRight(page: Page, path: string) {
   const box = (await row(page, path).boundingBox())!;
   const y = box.y + box.height / 2;
@@ -173,9 +164,9 @@ test('many folders: chips and drawer show the recent ones; All folders lists and
   await expect(chip).toBeInViewport();
 });
 
-test('Undo: a note swiped left goes to Trash and Undo brings it back', async ({ page }) => {
+test('Undo: a note swiped right goes to Trash and Undo brings it back', async ({ page }) => {
   await openHome(page);
-  await swipeLeft(page, 'Personal/Groceries.md');
+  await swipeRight(page, 'Personal/Groceries.md');
   await expect(row(page, 'Personal/Groceries.md')).toHaveCount(0);
   const snack = page.locator('.ph-snack');
   await expect(snack).toContainText('Moved “Groceries” to Trash.');
@@ -186,9 +177,9 @@ test('Undo: a note swiped left goes to Trash and Undo brings it back', async ({ 
   expect((await listOrder(page)).indexOf('Personal/Groceries.md')).toBe(1);
   // A short drag snaps back and trashes nothing.
   const box = (await row(page, 'Ideas/Book ideas.md').boundingBox())!;
-  await page.mouse.move(box.x + box.width - 20, box.y + 30);
+  await page.mouse.move(box.x + 40, box.y + 30);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width - 60, box.y + 30, { steps: 4 });
+  await page.mouse.move(box.x + 80, box.y + 30, { steps: 4 });
   await page.mouse.up();
   await expect(row(page, 'Ideas/Book ideas.md')).toHaveCount(1);
 });
@@ -272,13 +263,33 @@ test('saved first screen: a cold start shows the last Home at once, then the liv
   await expect(shell).toHaveCount(0);
 });
 
-test('delete: a note swiped right goes to Trash too, and Undo brings it back', async ({ page }) => {
+test('swipe left does nothing: the row stays put and nothing goes to Trash or opens', async ({ page }) => {
   await openHome(page);
-  await swipeRight(page, 'Personal/Groceries.md');
-  await expect(row(page, 'Personal/Groceries.md')).toHaveCount(0);
-  await expect(page.locator('.ph-snack')).toContainText('Moved “Groceries” to Trash.');
-  await page.locator('.ph-snack').getByRole('button', { name: 'Undo' }).click();
-  await expect(row(page, 'Personal/Groceries.md')).toHaveCount(1);
+  const r = row(page, 'Personal/Groceries.md');
+  const box = (await r.boundingBox())!;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + box.width - 20, y);
+  await page.mouse.down();
+  for (let i = 1; i <= 10; i++) {
+    await page.mouse.move(box.x + box.width - 20 - (box.width * 0.7 * i) / 10, y);
+    // The row never moves while the finger drags left.
+    expect((await r.boundingBox())!.x).toBe(box.x);
+  }
+  await page.screenshot({ path: `../out/polish/playwright-${test.info().project.name}-swipe-left-holds.png` });
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  await expect(r).toHaveCount(1);
+  expect((await r.boundingBox())!.x).toBe(box.x);
+  await expect(page.locator('.ph-snack')).toHaveCount(0);
+  await expect(page.locator('.ph-editor')).toHaveCount(0);
+  // A quick fling to the left does nothing either.
+  await page.mouse.move(box.x + box.width - 20, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 20, y, { steps: 3 });
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  await expect(r).toHaveCount(1);
+  await expect(page.locator('.ph-snack')).toHaveCount(0);
 });
 
 test('note actions: press and hold a note for Move to Trash and Move to folder', async ({ page }) => {

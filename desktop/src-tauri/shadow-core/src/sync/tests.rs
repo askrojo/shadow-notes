@@ -192,10 +192,16 @@ fn m8_a_delete_propagates_and_does_not_resurrect() {
     assert_eq!(laptop.trash().len(), 1);
     assert_eq!(laptop.read("Notes/b.md").unwrap(), "bee\n");
 
-    // Restoring it from the phone's trash syncs it back as a new note.
+    // Restoring it from the phone's trash syncs it back as a new note, and takes
+    // the copy out of the PC's Trash (round 3), and then out of the laptop's.
+    assert_eq!(pc.trash().len(), 1);
     crate::trash::restore(phone.folder.storage.as_ref(), &phone.trash()[0].id).unwrap();
     phone.sync();
     assert_eq!(pc.read("Notes/a.md").unwrap(), "one\n");
+    assert!(pc.trash().is_empty(), "{:?}", pc.trash());
+    let r = laptop.sync();
+    assert_eq!(r.cleared, 1, "{r:?}");
+    assert!(laptop.trash().is_empty() && laptop.exists("Notes/a.md"));
 }
 
 #[test]
@@ -457,4 +463,89 @@ fn empty_folders_sync_and_their_deletes_follow() {
     assert_eq!(files_in(&pc.root()), files_in(&phone.root()));
     assert_eq!(phone.sync(), Report::default());
     assert_eq!(pc.sync(), Report::default());
+}
+
+// ---- round 3: the Trash stays the same on both devices ----
+
+fn s_of(d: &Device) -> &dyn crate::storage::Storage {
+    d.folder.storage.as_ref()
+}
+
+#[test]
+fn delete_forever_and_empty_trash_follow_to_the_other_device() {
+    let (pc, phone) = pair();
+    pc.write("Notes/a.md", "one\n");
+    pc.write("Notes/b.md", "bee\n");
+    pc.write("c.md", "sea\n");
+    phone.sync();
+    pc.delete("Notes/a.md");
+    pc.delete("Notes/b.md");
+    pc.delete("c.md");
+    phone.sync();
+    assert_eq!(phone.trash().len(), 3);
+    // Delete forever on the PC: gone from the phone's Trash at the next sync, the rest stays.
+    let a = pc.trash().into_iter().find(|t| t.original == "Notes/a.md").unwrap();
+    crate::trash::delete_forever(s_of(&pc), &a.id).unwrap();
+    let r = phone.sync();
+    assert_eq!(r.cleared, 1, "{r:?}");
+    let left: Vec<String> = phone.trash().into_iter().map(|t| t.original).collect();
+    assert_eq!(left.len(), 2);
+    assert!(!left.contains(&"Notes/a.md".to_string()));
+    // Empty Trash on the phone: the PC's Trash empties when the PC syncs (the other way round).
+    crate::trash::empty(s_of(&phone)).unwrap();
+    assert!(phone.trash().is_empty());
+    let r = pc.sync();
+    assert_eq!(r.cleared, 2, "{r:?}");
+    assert!(pc.trash().is_empty(), "{:?}", pc.trash());
+    // Nothing else moved, and doing it again changes nothing.
+    assert!(!pc.exists("c.md") && !phone.exists("c.md"));
+    assert_eq!(pc.sync(), Report::default());
+    assert_eq!(phone.sync(), Report::default());
+}
+
+#[test]
+fn a_trash_copy_with_other_content_is_kept() {
+    let (pc, phone) = pair();
+    pc.write("a.md", "one\n");
+    phone.sync();
+    // Each side changes and deletes it on its own before they sync again.
+    pc.write("a.md", "two\n");
+    pc.delete("a.md");
+    phone.delete("a.md");
+    phone.sync();
+    crate::trash::empty(s_of(&phone)).unwrap();
+    phone.sync();
+    let t = pc.trash();
+    assert_eq!(t.len(), 1, "the PC's own version stays in its Trash");
+    assert_eq!(String::from_utf8(s_of(&pc).read(&format!(".trash/{}", t[0].id)).unwrap()).unwrap(), "two\n");
+}
+
+#[test]
+fn a_folder_deleted_whole_on_one_side_clears_note_by_note_on_the_other() {
+    let (pc, phone) = pair();
+    pc.write("Work/a.md", "aa\n");
+    pc.write("Work/Deep/b.md", "bb\n");
+    phone.sync();
+    // The PC deletes the folder as one item; the phone gets each note in its Trash.
+    pc.delete("Work");
+    phone.sync();
+    phone.sync();
+    assert!(!phone.exists("Work"));
+    assert_eq!(phone.trash().len(), 2, "{:?}", phone.trash());
+    crate::trash::empty(s_of(&pc)).unwrap();
+    phone.sync();
+    assert!(phone.trash().is_empty(), "{:?}", phone.trash());
+
+    // The other way: the phone deletes a folder whole, the PC has its notes one by one.
+    phone.write("Ideas/x.md", "xx\n");
+    pc.sync();
+    phone.delete("Ideas");
+    pc.sync();
+    pc.sync();
+    assert_eq!(pc.trash().len(), 1);
+    assert_eq!(phone.trash().len(), 1);
+    assert!(phone.trash()[0].is_dir);
+    crate::trash::empty(s_of(&pc)).unwrap();
+    phone.sync();
+    assert!(phone.trash().is_empty(), "the folder goes once all in it matched: {:?}", phone.trash());
 }

@@ -443,6 +443,9 @@ impl Vault {
         if !from.exists() {
             return Err(format!("not found: {rel}"));
         }
+        if from.is_dir() && from.parent() == Some(self.root.as_path()) && shadow_core::names::is_inbox(&self.rel_of(&from)) {
+            return Err(shadow_core::names::INBOX_STAYS.into());
+        }
         let slot = self.trash_slot()?;
         let parent = from.parent().map(|p| self.rel_of(p)).unwrap_or_default();
         fs::write(slot.join(FROM), &parent).map_err(err)?;
@@ -524,6 +527,8 @@ impl Vault {
     pub fn restore(&self, id: &str) -> Result<String> {
         let from = self.resolve_trash(id)?;
         let item = self.trash()?.into_iter().find(|t| t.id == id).ok_or(format!("not in the trash: {id}"))?;
+        // A paired phone drops its Trash copy: the note comes back there by sync.
+        self.note_cleared(&[id.to_string()]);
         let target = self.resolve(&item.original)?;
         // An item whose old place is the notes folder itself (a hand-made ".from"
         // or name) would otherwise be put next to the notes folder, outside it.
@@ -553,6 +558,7 @@ impl Vault {
     /// Deletes one trashed item for good.
     pub fn delete_forever(&self, id: &str) -> Result<()> {
         let p = self.resolve_trash(id)?;
+        self.note_cleared(&[id.to_string()]);
         remove_entry(&p)?;
         // Its attachments go with it once nothing else is left in its slot.
         if let Some(slot) = p.parent().filter(|s| s.parent() == Some(&self.root.join(TRASH))) {
@@ -569,11 +575,44 @@ impl Vault {
 
     pub fn empty_trash(&self) -> Result<()> {
         let dir = self.root.join(TRASH);
-        if fs::symlink_metadata(&dir).is_ok() {
-            remove_entry(&dir)?;
+        match fs::symlink_metadata(&dir) {
+            Ok(m) if m.file_type().is_dir() => {
+                let ids: Vec<String> = self.trash()?.into_iter().map(|t| t.id).collect();
+                self.note_cleared(&ids);
+                // Everything but the list of what was cleared, which sync hands to the phone.
+                for item in fs::read_dir(&dir).map_err(err)?.flatten() {
+                    if item.file_name() != shadow_core::trash::CLEARED {
+                        remove_entry(&item.path())?;
+                    }
+                }
+            }
+            Ok(_) => remove_entry(&dir)?,
+            Err(_) => {}
         }
         Ok(())
     }
+
+    /// Notes that these trash items are leaving the Trash for good (or being
+    /// restored), so a paired phone removes its copies at the next sync.
+    /// (On Android the notes are reached through the picked folder, store.rs, whose
+    /// Trash is shadow-core's own and notes this itself.)
+    #[cfg(not(target_os = "android"))]
+    fn note_cleared(&self, ids: &[String]) {
+        // Only items this app lists itself: never anything reached through a link.
+        let listed: Vec<String> = self.trash().map(|t| t.into_iter().map(|t| t.id).filter(|id| ids.contains(id)).collect()).unwrap_or_default();
+        if listed.is_empty() {
+            return;
+        }
+        let ids = &listed[..];
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+        let done = shadow_core::storage::fs::FsStorage::new(&self.root).and_then(|s| shadow_core::trash::note_cleared(&s, ids, now));
+        if let Err(e) = done {
+            eprintln!("shadow notes: couldn't note what left the Trash: {e}");
+        }
+    }
+
+    #[cfg(target_os = "android")]
+    fn note_cleared(&self, _ids: &[String]) {}
 
     /// Removes folders in the trash that are left empty after a restore.
     fn prune_trash(&self) {
@@ -881,6 +920,25 @@ mod tests {
     }
 
     #[test]
+    fn inbox_cannot_be_deleted_but_what_is_in_it_can() {
+        let (_d, v) = vault();
+        v.write_note("Inbox/Saved page.md", "x", None).unwrap();
+        v.write_note("Inbox/Later/deep.md", "y", None).unwrap();
+        for p in ["Inbox", "Inbox/"] {
+            assert_eq!(v.delete(p).unwrap_err(), "Inbox can't be deleted", "{p}");
+        }
+        assert!(v.root().join("Inbox/Saved page.md").exists());
+        v.delete("Inbox/Saved page.md").unwrap();
+        v.delete("Inbox/Later").unwrap();
+        // A folder named Inbox further down is an ordinary folder, and so is a note named Inbox.
+        v.write_note("Work/Inbox/a.md", "a", None).unwrap();
+        v.delete("Work/Inbox").unwrap();
+        v.write_note("Inbox.md", "note", None).unwrap();
+        v.delete("Inbox.md").unwrap();
+        assert!(v.root().join("Inbox").is_dir());
+    }
+
+    #[test]
     fn restore_does_not_overwrite_and_folders_come_back_whole() {
         let (_d, v) = vault();
         v.write_note("a.md", "old", None).unwrap();
@@ -899,7 +957,9 @@ mod tests {
         v.restore(&t[0].id).unwrap();
         assert_eq!(v.read_note("Work/y.md").unwrap(), "y");
         assert!(v.trash().unwrap().is_empty());
-        assert!(fs::read_dir(v.root().join(".trash")).unwrap().next().is_none(), "empty folders pruned");
+        // Only the list of what left the Trash (for a paired phone) stays.
+        let left: Vec<_> = fs::read_dir(v.root().join(".trash")).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert_eq!(left, [shadow_core::trash::CLEARED], "empty folders pruned");
     }
 
     #[test]
@@ -916,6 +976,30 @@ mod tests {
         assert!(v.delete_forever("").is_err());
         v.empty_trash().unwrap();
         assert!(v.trash().unwrap().is_empty());
+    }
+
+    #[test]
+    fn what_leaves_the_trash_is_noted_for_the_phone() {
+        let (_d, v) = vault();
+        v.write_note("a.md", "one", None).unwrap();
+        v.write_note("Work/b.md", "bee", None).unwrap();
+        v.write_note("c.md", "sea", None).unwrap();
+        v.delete("a.md").unwrap();
+        v.delete("Work").unwrap();
+        v.delete("c.md").unwrap();
+        let s = shadow_core::storage::fs::FsStorage::new(v.root()).unwrap();
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as i64;
+        let c = v.trash().unwrap().into_iter().find(|t| t.original == "c.md").unwrap();
+        v.restore(&c.id).unwrap();
+        let a = v.trash().unwrap().into_iter().find(|t| t.original == "a.md").unwrap();
+        v.delete_forever(&a.id).unwrap();
+        v.empty_trash().unwrap();
+        assert!(v.trash().unwrap().is_empty());
+        let mut got: Vec<String> = shadow_core::trash::cleared(&s, now).into_iter().map(|c| c.path).collect();
+        got.sort();
+        assert_eq!(got, ["Work", "Work/b.md", "a.md", "c.md"]);
+        // The list stays in the emptied Trash, and is never listed as an item.
+        assert!(v.root().join(".trash/.cleared").is_file());
     }
 
     #[test]
@@ -1078,6 +1162,7 @@ mod tests {
 
         // The whole trash folder replaced by a link.
         v.empty_trash().unwrap();
+        fs::remove_dir_all(v.root().join(".trash")).unwrap();
         symlink(&outside, v.root().join(".trash")).unwrap();
         v.write_note("b.md", "b", None).unwrap();
         assert!(v.delete("b.md").is_err(), "nothing is moved out through the link");

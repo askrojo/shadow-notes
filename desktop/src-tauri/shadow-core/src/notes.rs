@@ -118,6 +118,9 @@ impl<S: Storage> Notes<S> {
     /// Moves a folder, with every note in it, to the Trash. Returns its trash id.
     pub fn delete_folder(&self, path: &str, now: Stamp) -> Result<String> {
         visible(path)?;
+        if crate::names::is_inbox(path) {
+            return Err(Error::Invalid(crate::names::INBOX_STAYS.into()));
+        }
         match self.storage.stat(path)? {
             Some(e) if e.is_dir => trash::trash(&self.storage, path, now.ms),
             Some(_) => Err(Error::Invalid(format!("{path} is not a folder"))),
