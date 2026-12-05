@@ -39,6 +39,11 @@ That is the whole form: answering No skips the data-type questions. Why it is tr
   Play services or Firebase classes are in the bundle.
 - Link cards (off by default on Android): a request straight to the website the
   person linked, like a browser visit. Nothing goes to us.
+- Sharing a link without a title: the phone fetches the start of that page once,
+  straight from the website, to read its title (like a browser visit). Nothing goes
+  to us.
+- Check for updates (Settings, only when tapped): asks GitHub for the latest
+  release; Download opens the APK's address in the browser.
 
 If a future version adds an SDK that talks to a server (crash reporting, ads,
 analytics, Google services), this answer and the privacy policy must change first.

@@ -138,7 +138,9 @@ The Android project in `src-tauri/gen/android` is kept in the repo because it ha
 our own Kotlin. Release APKs are signed with the key in the repository secrets
 `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and
 `ANDROID_KEY_PASSWORD`. Every update must be signed with the same key, so keep a
-copy of it somewhere safe.
+copy of it somewhere safe. In CI the APK is built unsigned and signed by the separate
+`sign` job of android.yml, which runs no npm, Cargo or Gradle code, so no dependency
+ever sees the key. verify.yml never gets the key: it signs with a throwaway one.
 
 `scripts/verify.sh <milestone>` runs the checks of the Android build plan (host tests,
 the APK build, signing, 16 KB alignment, permissions, and on a device minSdk/targetSdk

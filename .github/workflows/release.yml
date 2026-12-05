@@ -18,8 +18,10 @@ on:
         description: 'Release title (optional), for example shadow-notes-v1'
         required: false
 
+# Read-only by default: the build runs npm, Cargo and NSIS code, so only the publish
+# jobs, which run none, may write to the repository.
 permissions:
-  contents: write
+  contents: read
 
 concurrency: release
 
@@ -33,7 +35,9 @@ jobs:
         working-directory: desktop
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Work out the version
         id: ver
@@ -45,15 +49,15 @@ jobs:
           if ! [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "Version must look like 1.2.3, got '$v'"; exit 1; fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: desktop/package-lock.json
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, 2026-12-05
         with:
           toolchain: 1.100.1
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: desktop/src-tauri
 
@@ -69,7 +73,7 @@ jobs:
             }'
           sed -i -E '0,/^version = ".*"/s//version = "'"$V"'"/' src-tauri/Cargo.toml
 
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm test
       - run: npx tauri build --bundles nsis
 
@@ -84,21 +88,31 @@ jobs:
           cp "$exe" "../out/shadow-notes-$V-setup.exe"
           (cd ../out && sha256sum *.exe > SHA256SUMS.txt && cat SHA256SUMS.txt)
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: shadow-notes-${{ steps.ver.outputs.version }}-windows
           path: out/*
           if-no-files-found: error
 
+  publish:
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: shadow-notes-${{ needs.windows.outputs.version }}-windows
+          path: out
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-          V: ${{ steps.ver.outputs.version }}
+          V: ${{ needs.windows.outputs.version }}
           TITLE: ${{ github.event.inputs.title }}
         working-directory: out
         run: |
           cat > notes.md <<EOF
-          **shadow notes $V** for Windows 10 and 11, and Android 8 or newer.
+          **shadow notes $V** for Windows 10 and 11, and Android 11 or newer.
 
           **Windows:** download **shadow-notes-setup.exe** below and run it. If Windows says "Windows protected your PC", click **More info**, then **Run anyway**.
 
@@ -112,7 +126,9 @@ jobs:
             shadow-notes-setup.exe "shadow-notes-$V-setup.exe" SHA256SUMS.txt
 
   android:
-    needs: windows
+    needs: [windows, publish]
+    permissions:
+      contents: write
     uses: ./.github/workflows/android.yml
     with:
       version: ${{ needs.windows.outputs.version }}

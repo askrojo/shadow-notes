@@ -18,6 +18,14 @@ desk="$repo/desktop"
 pkg=app.shadow.notepad
 # The release key in project files android-signing/ (its certificate, public).
 release_cert="6E790CB0F4C04D6D3374585A4E495FCEDAA9CA5A86ECC9A708E11C6FEAAF63D4"
+# The certificate the builds must carry: the release key's, or with VERIFY_TEST_KEY=1
+# (verify.yml, which never gets the release key) the throwaway key's it was given.
+want_cert="$release_cert"; want_name="release key (6E:79…63:D4)"
+if [ "${VERIFY_TEST_KEY:-}" = 1 ] && [ -n "${ANDROID_KEYSTORE_FILE:-}" ]; then
+  want_cert=$(keytool -list -v -keystore "$ANDROID_KEYSTORE_FILE" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" 2>/dev/null \
+    | grep -m1 -E 'SHA256:' | sed -E 's/.*SHA256: *//; s/://g' | tr 'a-f' 'A-F')
+  want_name="the job's throwaway test key; android.yml checks the release key"
+fi
 # The test build Rohit installed (v1.2.0) had versionCode 1002000.
 test_build_version_code=1002000
 
@@ -66,8 +74,8 @@ m0() {
     "$bt/apksigner" verify --print-certs "$apk" > "$out/apksigner.log" 2>&1
     cat "$out/apksigner.log"
     got=$(grep -m1 -oE 'SHA-256 digest: [0-9a-fA-F]+' "$out/apksigner.log" | awk '{print toupper($3)}')
-    if [ "$got" = "$release_cert" ]; then pass "apksigner certificate = release key (6E:79…63:D4)"
-    else fail "apksigner certificate = release key" "got ${got:-no signature}; CI signs with the release key only when the 4 ANDROID_* secrets are set"; fi
+    if [ -n "$want_cert" ] && [ "$got" = "$want_cert" ]; then pass "apksigner certificate = $want_name"
+    else fail "apksigner certificate = $want_name" "got ${got:-no signature}"; fi
   fi
 
   # 4. 16 KB page alignment.
@@ -669,6 +677,7 @@ m7() {
   check "screenshots: dark and landscape" "instrumented: the sheet in dark mode and in landscape"
   check "200 MB video" "instrumented: a 200 MB video is copied byte for byte off the main thread"
   check "the saved sheet closed by itself" "instrumented: the saved sheet closes by itself after 6 s"
+  check "refused the app's own files" "instrumented: a file:// path and the app's own FileProvider are refused (only files from other apps are copied)"
   grep -E "big video: " "$out/device-test.log" | sed 's/^ */- info: /' >> "$results"
 
   # 3. Plan: "A 200 MB video share gives adb logcat -d | grep -c ANR = 0" (the log of
@@ -1018,8 +1027,8 @@ m10() {
   # must keep as the app signing key.
   keytool -printcert -jarfile "$aab" > "$out/aab-cert.log" 2>&1
   local got; got=$(grep -m1 -oE 'SHA256: [0-9A-F:]+' "$out/aab-cert.log" | cut -d' ' -f2 | tr -d ':')
-  if [ "$got" = "$release_cert" ]; then pass "keytool -printcert -jarfile: the AAB is signed with the release key (6E:79…63:D4)"
-  else fail "AAB signed with the release key" "got ${got:-no signature}"; fi
+  if [ -n "$want_cert" ] && [ "$got" = "$want_cert" ]; then pass "keytool -printcert -jarfile: the AAB is signed with $want_name"
+  else fail "AAB signed with $want_name" "got ${got:-no signature}"; fi
 
   # 2. Plan: bundletool validate --bundle $AAB passes.
   if run bundletool-validate bundletool validate --bundle "$aab"; then pass "bundletool validate --bundle \$AAB ($bundletool_version)"
