@@ -237,7 +237,9 @@ class M8SyncTest {
         Thread.sleep(500)
         type(code)
         Thread.sleep(500)
-        device.pressBack() // the keyboard
+        // Back hides the keyboard, but only while it is up: with it already down
+        // (Android 11 is slow to show it), Back closes Sync devices instead.
+        if (ui("ime") == true) device.pressBack()
         Thread.sleep(500)
         tapCss("askAddr")
         expect("no address field") { ui("addrInput") is String }
@@ -245,7 +247,7 @@ class M8SyncTest {
         Thread.sleep(500)
         type(addr)
         Thread.sleep(500)
-        device.pressBack()
+        if (ui("ime") == true) device.pressBack()
         Thread.sleep(800)
         shot("5-code-typed")
         tapCss("pair")
