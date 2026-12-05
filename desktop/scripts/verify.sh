@@ -1126,7 +1126,7 @@ m11() {
 # then the new build goes on top with adb install -r (no uninstall, as an update
 # on the phone), and the phone must keep its key and its pairing and still sync.
 mup() {
-  local from="${UPGRADE_FROM:-bbc4498}" base=/tmp/shadow-upgrade-base
+  local from="${UPGRADE_FROM:-bbc4498ee7205a5a0b22b6d118f5ff2dec5b4717}" base=/tmp/shadow-upgrade-base
   echo "Device: $label; upgrading from $from to $(git -C "$repo" rev-parse --short HEAD)"
   if [ -z "${ANDROID_HOME:-}" ] || [ -z "${NDK_HOME:-}" ] || ! device; then
     skip "upgrade checks" "needs the Android SDK, NDK and a device on adb"; return
@@ -1136,7 +1136,7 @@ mup() {
 
   # 1. The old build and its tests, from a worktree of $from.
   git -C "$repo" worktree remove --force "$base" > /dev/null 2>&1; rm -rf "$base"
-  git -C "$repo" fetch -q --depth 1 origin "$from" 2>/dev/null
+  git -C "$repo" fetch -q --depth 1 origin "$from" || echo "could not fetch $from"
   if ! run worktree git -C "$repo" worktree add --detach "$base" "$from"; then fail "worktree of $from" "see worktree.log"; return; fi
   if run old-build bash -c "cd '$base/desktop' && npm ci --no-audit --no-fund && npm run tauri android build -- --debug --apk --target $target && cd src-tauri/gen/android && ./gradlew -q :app:assembleDebugAndroidTest -x rustBuildUniversalDebug"; then
     pass "old build ($from) for the $abi emulator, with its tests"
