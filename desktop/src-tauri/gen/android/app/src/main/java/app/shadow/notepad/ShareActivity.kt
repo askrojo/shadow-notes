@@ -475,7 +475,8 @@ class ShareActivity : ComponentActivity() {
             })
         }
         if (all && shown.isEmpty()) v.list.addView(row(getString(R.string.share_no_folders_found), null, enabled = false) {})
-        if (!all && list.size > shown.size) {
+        // Always there, so search is one tap away however few folders there are.
+        if (!all) {
             v.list.addView(row(getString(R.string.share_all_folders), "›", enabled = true) { showAllFolders() })
         }
         // The list scrolls inside the sheet: at most about 45% of the screen.
