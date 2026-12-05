@@ -216,3 +216,17 @@ export function countNotes(n: number, limit = 50): string {
   if (n >= limit) return `${limit} or more notes`;
   return n === 1 ? '1 note' : `${n} notes`;
 }
+
+/**
+ * A short fingerprint of what the saved first screen shows (All notes and the chips
+ * the next start will have): when it changes, the saved picture is out of date.
+ */
+export function shellSignature(notes: HomeRow[], chips: string[]): string {
+  let h = 0x811c9dc5;
+  const add = (t: string) => {
+    for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 0x01000193);
+  };
+  for (const n of notes) add(`${n.path}\u0000${n.modified}\u0000${n.preview ?? ''}\u0001`);
+  add(chips.join('\u0002'));
+  return `${notes.length}:${(h >>> 0).toString(36)}`;
+}

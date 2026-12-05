@@ -11,6 +11,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { ArrowLeft, Check, ChevronRight, ExternalLink, Folder, FolderInput, FolderOpen, FolderPlus, Folders, Inbox, Menu, MoreVertical, NotebookText, Plus, RefreshCw, RotateCcw, Search as SearchIcon, Settings, Trash2 } from 'lucide-react';
 import { vault, openLink, type HomeData, type HomeRow, type Trashed } from '../vault';
 import { onBack, onShare, onLeave, saveShare, reportFirstRow, reportUi, haptic, mark, appVersion } from '../android';
+import { isAndroid } from '../platform';
 import { chooseTheme, themeChoice, type ThemeChoice } from '../theme';
 import PhoneSearch from './Search';
 import { sync, syncSummary, conflictMessage, type SyncStatus } from '../sync';
@@ -24,6 +25,7 @@ import {
   titleOf,
   topFolders,
   recentFolders,
+  shellSignature,
   matchFolders,
   CHIP_FOLDERS,
   DRAWER_FOLDERS,
@@ -240,10 +242,25 @@ export default function PhoneApp() {
       window.setTimeout(() => {
         reportFirstRow(data.notes.length);
         const shell = document.getElementById('shadow-shell');
-        if (shell) {
+        if (!shell) return;
+        const replace = () => {
+          // How far the live Home is from the picture (the device check wants 0 px).
+          mark(`saved first screen replaced (${shellDrift(shell, rootRef.current)})`);
           shell.remove();
-          mark('saved first screen replaced');
-        }
+        };
+        // The bars' sizes come from Android a moment after the page starts; until
+        // then the live Home sits too high, so the picture stays until they're in.
+        if (isAndroid && !document.documentElement.style.getPropertyValue('--inset-top')) {
+          let done = false;
+          const go = () => {
+            if (done) return;
+            done = true;
+            window.removeEventListener('shadow-insets', go);
+            requestAnimationFrame(replace);
+          };
+          window.addEventListener('shadow-insets', go);
+          window.setTimeout(go, 400);
+        } else replace();
       }, 0),
     );
   }, [data]);
@@ -615,36 +632,84 @@ export default function PhoneApp() {
     return () => window.clearTimeout(t);
   }, [drawer, screen, wc, open, sheet, data, save, short, searching, query, panel, snack, syncState]);
 
-  // Keeps a copy of Home's markup for the next cold start (public/shell.js), when
-  // Home shows the top of the full list with nothing over it.
-  useEffect(() => {
-    if (!data || screen !== 'home' || drawer || sheet || snack || filter || open) return;
-    const t = window.setTimeout(() => {
-      const el = rootRef.current;
-      const list = el?.querySelector('[data-test=list]');
-      if (!el || !list || list.scrollTop > 0 || el.querySelector('.ph-sheet, .ph-snack, .open[data-test=drawer]')) return;
-      try {
-        const rows = el.querySelectorAll('.ph-row').length;
-        // Style attributes as data-s: public/shell.js sets them back (the page's policy drops them in markup).
-        const copy = el.cloneNode(true) as HTMLElement;
-        for (const s of [copy, ...copy.querySelectorAll<HTMLElement>('[style]')]) {
-          const css = s.getAttribute('style');
-          if (css) {
-            s.setAttribute('data-s', css);
-            s.removeAttribute('style');
-          }
+  // ---- The saved first screen (public/shell.js) ----
+  // A copy of Home's markup for the next cold start, which always opens on All
+  // notes at the top. It is saved a second after anything on Home changes and again
+  // when the app leaves the screen, so it shows what the next start will show: the
+  // same notes, the chips the next start picks, and where the status bar puts them.
+  const nextChips = useMemo(() => recentFolders(folders, picks, CHIP_FOLDERS).map((f) => f.path), [folders, picks]);
+  const sig = useMemo(() => (data ? shellSignature(notes, nextChips) : ''), [data, notes, nextChips]);
+  const shellNow = useRef({ ok: false, sig: '', chips: nextChips, more: false, inboxes: [] as string[], names: new Map<string, string>(), total: 0 });
+  shellNow.current = {
+    ok: !!data && screen === 'home' && !drawer && !sheet && !filter && !open && !searching && !panel,
+    sig,
+    chips: nextChips,
+    more: others.length > nextChips.length,
+    inboxes: inboxes.map((f) => f.path),
+    names: new Map(folders.map((f) => [f.path, f.name])),
+    total: data?.notes.length ?? 0,
+  };
+  /** Saves the picture if Home is showing All notes at the top; false if it can't now. */
+  const saveShell = useCallback((): boolean => {
+    const now = shellNow.current;
+    const el = rootRef.current;
+    const list = el?.querySelector('[data-test=list], [data-test=empty]');
+    if (!now.ok || !el || !list || list.scrollTop > 0) return false;
+    try {
+      const copy = el.cloneNode(true) as HTMLElement;
+      // A snackbar is about to go anyway, and the button it lifted comes back down.
+      copy.querySelectorAll('.ph-snack').forEach((n) => n.remove());
+      copy.querySelectorAll('.ph-fab.lifted').forEach((n) => n.classList.remove('lifted'));
+      if (!shellChips(copy, now)) return false;
+      const rows = copy.querySelectorAll('.ph-row').length;
+      // Style attributes as data-s: public/shell.js sets them back (the page's policy drops them in markup).
+      for (const s of [copy, ...copy.querySelectorAll<HTMLElement>('[style]')]) {
+        const css = s.getAttribute('style');
+        if (css) {
+          s.setAttribute('data-s', css);
+          s.removeAttribute('style');
         }
-        // Not tappable and not found by tests or the page's own queries.
-        copy.querySelectorAll('[data-test]').forEach((n) => n.removeAttribute('data-test'));
-        copy.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));
-        const html = copy.outerHTML;
-        if (html.length < 400_000) localStorage.setItem('shadow.shell', JSON.stringify({ v: 1, w: window.innerWidth, rows, notes: data.notes.length, html }));
-      } catch {
-        /* storage full or off: the next start just waits for the app */
       }
-    }, 1000);
+      // Not tappable and not found by tests or the page's own queries.
+      copy.querySelectorAll('[data-test]').forEach((n) => n.removeAttribute('data-test'));
+      copy.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));
+      const html = copy.outerHTML;
+      // Where the app sits inside the status and navigation bars, and the colour around it.
+      const r = el.getBoundingClientRect();
+      const box = { t: r.top, l: r.left, w: r.width, h: r.height };
+      const bg = getComputedStyle(document.documentElement).backgroundColor;
+      if (html.length < 400_000) {
+        localStorage.setItem('shadow.shell', JSON.stringify({ v: 2, w: window.innerWidth, rows, notes: now.total, sig: now.sig, box, bg, html }));
+        return true;
+      }
+    } catch {
+      /* storage full or off: the next start just waits for the app */
+    }
+    return false;
+  }, []);
+  useEffect(() => {
+    if (!data) return;
+    const t = window.setTimeout(saveShell, 1000);
     return () => window.clearTimeout(t);
-  }, [data, screen, drawer, sheet, snack, filter, open, wc]);
+  }, [data, sig, screen, drawer, sheet, snack, filter, open, searching, panel, wc, saveShell]);
+  // Leaving: save it now; if Home isn't showing All notes and the notes changed
+  // since it was saved, drop it rather than show old notes at the next start.
+  useEffect(
+    () =>
+      onLeave(() => {
+        if (saveShell()) return;
+        try {
+          const saved = JSON.parse(localStorage.getItem('shadow.shell') ?? 'null') as { sig?: string } | null;
+          if (saved && saved.sig !== shellNow.current.sig) {
+            localStorage.removeItem('shadow.shell');
+            mark('saved first screen dropped (out of date)');
+          }
+        } catch {
+          /* nothing saved */
+        }
+      }),
+    [saveShell],
+  );
 
   const tone = syncSummary(syncState)?.tone ?? 'none';
   const syncLine = syncSummary(syncState)?.text ?? 'Not paired';
@@ -667,11 +732,11 @@ export default function PhoneApp() {
         <div className="ph-chips" role="tablist" aria-label="Folders" ref={chipsRef}>
           {/* First, where it is always in sight: the chips after it can run off the screen. */}
           {others.length > chipFolders.length && (
-            <button className="ph-chip ph-chip-more" onClick={() => setPanel('folders')} aria-label="All folders" title="All folders" data-test="all-folders-chip">
+            <button className="ph-chip ph-chip-more" onClick={() => setPanel('folders')} aria-label="All folders" title="All folders" data-test="all-folders-chip" data-chip-more="">
               <Folders />
             </button>
           )}
-          <button role="tab" aria-selected={!filter} className={`ph-chip${!filter ? ' on' : ''}`} onClick={() => setFilter('')}>
+          <button role="tab" aria-selected={!filter} className={`ph-chip${!filter ? ' on' : ''}`} onClick={() => setFilter('')} data-chip="">
             All
           </button>
           {[...inboxes, ...chipFolders].map((f) => (
@@ -681,6 +746,7 @@ export default function PhoneApp() {
               aria-selected={filter === f.path}
               className={`ph-chip${filter === f.path ? ' on' : ''}`}
               onClick={() => pickFolder(filter === f.path ? '' : f.path)}
+              data-chip={f.path}
             >
               {isInbox(f.path) && f.count ? `${f.name} · ${f.count}` : f.name}
             </button>
@@ -1566,4 +1632,54 @@ function SettingsPanel({
       </div>
     </div>
   );
+}
+
+/**
+ * Sets the chip row of a saved first screen (`copy`) to the chips the next start
+ * will show (`now.chips`, after All and Inbox), so they don't change when the live
+ * Home takes over. False if it can't (the All folders button would be missing).
+ */
+function shellChips(copy: HTMLElement, now: { chips: string[]; more: boolean; inboxes: string[]; names: Map<string, string> }): boolean {
+  const row = copy.querySelector('.ph-chips');
+  if (!row) return true;
+  const have = new Map([...row.querySelectorAll<HTMLElement>('[data-chip]')].map((c) => [c.dataset.chip!, c]));
+  const plain = [...have.values()].find((c) => c.dataset.chip && !c.classList.contains('on') && !isInbox(c.dataset.chip));
+  const more = row.querySelector('[data-chip-more]');
+  if (now.more && !more) return false;
+  if (!now.more && more) more.remove();
+  const want = ['', ...now.inboxes, ...now.chips];
+  const nodes: HTMLElement[] = [];
+  for (const p of want) {
+    let c = have.get(p);
+    if (!c) {
+      if (!plain) return false;
+      c = plain.cloneNode(false) as HTMLElement;
+      c.className = 'ph-chip';
+      c.setAttribute('aria-selected', 'false');
+      c.dataset.chip = p;
+      c.textContent = now.names.get(p) ?? p;
+    }
+    nodes.push(c);
+  }
+  for (const c of have.values()) c.remove();
+  for (const c of nodes) row.appendChild(c);
+  return true;
+}
+
+/** "moved N px, M of K differ": how far the chips and rows of the live Home are from the saved picture's. */
+function shellDrift(shell: HTMLElement, live: HTMLElement | null): string {
+  let most = 0;
+  let differ = 0;
+  let seen = 0;
+  for (const el of shell.querySelectorAll<HTMLElement>('[data-chip], .ph-row[data-path]')) {
+    const a = el.getBoundingClientRect();
+    if (!a.width || a.top >= window.innerHeight) continue;
+    const sel = el.dataset.path !== undefined ? `.ph-row[data-path="${CSS.escape(el.dataset.path)}"]` : `[data-chip="${CSS.escape(el.dataset.chip ?? '')}"]`;
+    const b = live?.querySelector(sel)?.getBoundingClientRect();
+    seen++;
+    const d = b ? Math.max(Math.abs(a.top - b.top), Math.abs(a.left - b.left)) : Infinity;
+    if (d > 0.5) differ++;
+    if (Number.isFinite(d)) most = Math.max(most, d);
+  }
+  return `moved ${Math.round(most)} px, ${differ} of ${seen} differ`;
 }

@@ -338,7 +338,7 @@ m4() {
   # Rohit's call in M4: a CI emulator spends 0.4-1.0 s before that on the same
   # build. The time from the process start is logged too. Five runs, all logged;
   # the median counts.
-  local times=() ms
+  local times=() ms drifts=() drift
   for n in 1 2 3 4 5; do
     adb shell am force-stop "$pkg"
     sleep 2
@@ -355,6 +355,16 @@ m4() {
     adb logcat -d | grep -E "shadow-home|shadow notes:|Displayed $pkg" | grep -v ": ui " | sed 's/^/    /' | head -n 30 | tee -a "$out/cold-start.log"
     [ "$n" = 1 ] && adb exec-out screencap -p > "$out/$label-7-cold-start.png"
     times+=("${ms:-none}")
+    # The saved first screen against the live Home that replaced it (PhoneApp.tsx
+    # logs how far the chips and rows moved).
+    drift=""
+    for _ in $(seq 1 15); do
+      drift=$(adb logcat -d | grep -oE "saved first screen replaced \([^)]*\)" | head -n 1)
+      [ -n "$drift" ] && break
+      sleep 0.3
+    done
+    echo "  first frame: ${drift:-no saved first screen}" | tee -a "$out/cold-start.log"
+    drifts+=("${drift:-none}")
   done
   echo "cold starts (ms from app start to the first row): ${times[*]}"
   # The launcher's front door hands over to Home inside one task: Android 14+
@@ -368,6 +378,15 @@ m4() {
     pass "the launcher's front door and Home share one task (no task switch to slide)"
   else
     fail "the launcher's front door and Home share one task" "activities created: $(echo "$created" | tr '\n' ' ')"
+  fi
+  # Round 3 (calm opening): from the second start on, a saved first screen is shown
+  # and the live Home lands exactly on it: no chip or row moves.
+  local still
+  still=$(printf '%s\n' "${drifts[@]:1}" | grep -cE "moved 0 px, 0 of [1-9]")
+  if [ "$still" = 4 ]; then
+    pass "cold start: the saved first screen and the live Home match (no chip or row moves, 4 of 4 starts)"
+  else
+    fail "cold start: the saved first screen and the live Home match" "$(printf '%s; ' "${drifts[@]}")"
   fi
   local sorted median
   sorted=$(printf '%s\n' "${times[@]}" | grep -E '^[0-9]+$' | sort -n)
