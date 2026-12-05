@@ -1457,6 +1457,10 @@ html.android .mobile .foot-row { padding-bottom: 12px; }
 .mobile .status .sync-chip { margin-left: auto; }
 .mobile .overlay { padding-top: 12px; align-items: flex-start; }
 .mobile .ext-panel { max-height: calc(100% - 24px); }
+/* Panels (Sync devices, Browser extension) sit in the middle of the screen; only
+   while the keyboard is up do they move to the top, so a typed code stays in view. */
+.mobile .overlay.ext-overlay { align-items: center; padding-top: 12px; padding-bottom: 12px; }
+html.ime .mobile .overlay.ext-overlay { align-items: flex-start; }
 .mobile .palette-input input { height: 50px; font-size: 16px; }
 .mobile .menu button { padding: 12px 12px; font-size: 15px; }
 .mobile .empty { padding: 24px 18px; }
