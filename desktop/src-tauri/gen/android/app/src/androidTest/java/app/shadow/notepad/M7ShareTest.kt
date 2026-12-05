@@ -435,7 +435,9 @@ class M7ShareTest {
         // A harmful app turns off Android's file:// check in its own process; so does this test.
         val policy = StrictMode.getVmPolicy()
         StrictMode.setVmPolicy(StrictMode.VmPolicy.Builder().build())
-        sh("logcat -c")
+        // Not "logcat -c": verify.sh reads every test's PASS line from logcat afterwards.
+        // logcat -T takes seconds since 1970 too (the shell call has no quoting for a date).
+        val since = System.currentTimeMillis().let { "%d.%03d".format(it / 1000 - 1, it % 1000) }
         try {
             share {
                 action = Intent.ACTION_SEND_MULTIPLE
@@ -454,7 +456,7 @@ class M7ShareTest {
         assertTrue("an app-private file was copied: $got", got.none { it.contains("m7-private") || it.contains("m7-cached") })
         val note = got.firstOrNull { it.startsWith("Inbox/Refused files") } ?: run { fail("the link was not saved: $got"); "" }
         assertTrue("the note links a refused file: ${read(note)}", !read(note).contains("m7-"))
-        val log = sh("logcat -d -s shadow-share:W")
+        val log = sh("logcat -d -T $since -s shadow-share:W")
         assertTrue("no refusal logged: $log", log.contains("refused a file link") && log.contains("refused a file from this app's own storage"))
         Log.i(TAG, "PASS refused the app's own files: a file:// path and the app's FileProvider; only the link was saved ($note)")
         waitSheetGone()
