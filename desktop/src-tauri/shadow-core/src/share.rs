@@ -733,7 +733,8 @@ fn move_into<S: Storage>(notes: &Notes<S>, note: &str, folder: &str) -> Result<S
             }
             // The folder went while we looked (Android's provider can still list it,
             // and then fails the move with "Missing file"): say so plainly.
-            let still = matches!(s.stat(folder), Ok(Some(d)) if d.is_dir);
+            let missing = matches!(e, Error::NotFound(_)) || e.to_string().contains("Missing file") || e.to_string().contains("FileNotFoundException");
+            let still = !missing && matches!(s.stat(folder), Ok(Some(d)) if d.is_dir);
             return Err(if still { e } else { Error::NotFound(folder.to_string()) });
         }
     };
