@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { Editor } from '@tiptap/core';
 import { noteExtensions, getMarkdown } from './extensions';
-import { kindOf, youtubeId, markdownFor } from './media';
+import { kindOf, youtubeId, markdownFor, instagramPost, playerFor, instagramHeight } from './media';
 
 function editorFor(md: string) {
   return new Editor({ extensions: noteExtensions('', () => 'Projects/Plan.md'), content: md });
@@ -113,5 +113,34 @@ describe('media helpers', () => {
     expect(youtubeId('https://youtu.be/abc123?t=4')).toBe('abc123');
     expect(youtubeId('https://www.youtube.com/shorts/xyz')).toBe('xyz');
     expect(youtubeId('https://example.com/watch?v=abc')).toBeNull();
+  });
+
+  it('finds Instagram posts and reels', () => {
+    expect(instagramPost('https://www.instagram.com/reel/DAbc123xyz/?igsh=MWx0')).toEqual({ kind: 'reel', code: 'DAbc123xyz' });
+    expect(instagramPost('https://instagram.com/p/C9_x-YZ12/')).toEqual({ kind: 'p', code: 'C9_x-YZ12' });
+    expect(instagramPost('https://m.instagram.com/reels/DAbc123xyz')).toEqual({ kind: 'reel', code: 'DAbc123xyz' });
+    expect(instagramPost('https://www.instagram.com/tv/DAbc123xyz/')).toEqual({ kind: 'reel', code: 'DAbc123xyz' });
+    expect(instagramPost('https://www.instagram.com/someone/p/DAbc123xyz/')).toEqual({ kind: 'p', code: 'DAbc123xyz' });
+    expect(instagramPost('https://www.instagram.com/someone/')).toBeNull();
+    expect(instagramPost('https://www.instagram.com/stories/someone/123/')).toBeNull();
+    expect(instagramPost('https://example.com/p/DAbc123xyz/')).toBeNull();
+  });
+
+  it('plays YouTube and Instagram links from their own players', () => {
+    expect(playerFor('https://youtu.be/abc123')?.src).toBe('https://www.youtube-nocookie.com/embed/abc123?autoplay=1&rel=0');
+    expect(playerFor('https://www.instagram.com/reel/DAbc123xyz/')).toMatchObject({
+      service: 'Instagram',
+      src: 'https://www.instagram.com/reel/DAbc123xyz/embed/',
+      portrait: true,
+    });
+    expect(playerFor('https://example.com/a')).toBeNull();
+  });
+
+  it("reads the height Instagram's player reports", () => {
+    expect(instagramHeight('{"type":"MEASURE","details":{"height":812}}')).toBe(812);
+    expect(instagramHeight({ type: 'MEASURE', details: { height: 640.4 } })).toBe(640);
+    expect(instagramHeight('{"type":"LOADING"}')).toBeNull();
+    expect(instagramHeight('not json')).toBeNull();
+    expect(instagramHeight('{"type":"MEASURE","details":{"height":99999}}')).toBeNull();
   });
 });

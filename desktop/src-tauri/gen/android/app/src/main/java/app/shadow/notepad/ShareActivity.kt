@@ -365,7 +365,8 @@ class ShareActivity : ComponentActivity() {
         v.text.text = skipped.joinToString("\n")
         v.card.visibility = View.VISIBLE
         v.noteTitle.text = note.substringAfterLast('/').removeSuffix(".md")
-        v.noteSub.text = listOf(res.optString("host"), what(res, files, text, subject)).filter { it.isNotEmpty() }.joinToString(" · ")
+        val what = if (addedTo(res)) getString(R.string.share_added_sub) else what(res, files, text, subject)
+        v.noteSub.text = listOf(res.optString("host"), what).filter { it.isNotEmpty() }.joinToString(" · ")
         v.progress.visibility = View.GONE
         v.buttons.visibility = View.VISIBLE
         v.left.visibility = if (nothingNew) View.GONE else View.VISIBLE
@@ -389,13 +390,22 @@ class ShareActivity : ComponentActivity() {
         val folder = res.optString("folder", res.optString("note").substringBeforeLast('/', ""))
         val name = folderName(folder)
         val nothingNew = !res.optBoolean("created") && res.optInt("added") == 0
-        v.title.text = getString(if (nothingNew) R.string.share_already else R.string.share_saved, name)
+        val title = when {
+            res.optBoolean("moved") -> R.string.share_moved
+            nothingNew -> R.string.share_already
+            addedTo(res) -> R.string.share_added
+            else -> R.string.share_saved
+        }
+        v.title.text = getString(title, name)
         v.noteTitle.text = res.optString("note").substringAfterLast('/').removeSuffix(".md")
         v.folder.text = getString(R.string.share_folder_chip, name)
         v.folder.contentDescription = getString(R.string.share_folder_desc, name)
         v.folder.visibility = View.VISIBLE
         v.folder.isEnabled = true
     }
+
+    /** The share went into a note that was already there (an earlier share from the same page). */
+    private fun addedTo(res: JSONObject) = !res.optBoolean("created") && res.optInt("added") > 0
 
     private fun toggleFolders() {
         val v = views()
@@ -579,8 +589,17 @@ class ShareActivity : ComponentActivity() {
                 } else {
                     // Undo puts an added-to note back where it was before the share.
                     if (!res.optBoolean("created") && !res.has("origin")) res.put("origin", from)
-                    res.put("note", out.getString("note")).put("folder", folder)
+                    val was = res.optString("folder", from.substringBeforeLast('/', ""))
+                    res.put("note", out.getString("note")).put("folder", folder).put("moved", true)
                     v.text.visibility = View.GONE
+                    // The counts in the list follow the note.
+                    folders = folders?.map { (path, n) ->
+                        path to when (path) {
+                            was -> maxOf(0, n - 1)
+                            folder -> n + 1
+                            else -> n
+                        }
+                    }
                 }
                 showFolder(res)
                 startCountdown()

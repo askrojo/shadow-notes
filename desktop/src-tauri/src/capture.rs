@@ -28,7 +28,7 @@ use url::Url;
 /// old app's `cleanSourceUrl`.
 const TRACKING: &[&str] = &[
     "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "fbclid", "gclid", "ref", "source",
-    "platform", "mc_cid", "mc_eid",
+    "platform", "mc_cid", "mc_eid", "igsh", "igshid",
 ];
 
 /// Pictures and files sent by the extension itself (from `data:` and `blob:` links)

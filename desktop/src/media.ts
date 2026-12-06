@@ -56,6 +56,71 @@ export function youtubeId(href: string): string | null {
   return null;
 }
 
+/** The Instagram post or reel a link points to, if any ("p" for photos and posts, "reel" for reels and IGTV). */
+export function instagramPost(href: string): { kind: 'p' | 'reel'; code: string } | null {
+  try {
+    const u = new URL(href);
+    if (!/^https?:$/.test(u.protocol)) return null;
+    const host = u.hostname.toLowerCase().replace(/^(www|m)\./, '');
+    if (host !== 'instagram.com' && host !== 'instagr.am') return null;
+    // "/p/CODE/", "/reel/CODE/", "/reels/CODE/", "/tv/CODE/", also after a user name ("/name/p/CODE/").
+    const m = /^\/(?:[A-Za-z0-9._]+\/)?(p|reels?|tv)\/([A-Za-z0-9_-]{5,40})\/?(?:embed\/?(?:captioned\/?)?)?$/.exec(u.pathname);
+    if (!m) return null;
+    return { kind: m[1] === 'p' ? 'p' : 'reel', code: m[2] };
+  } catch {
+    return null;
+  }
+}
+
+/** A video or post that can play inside the note, only once it is clicked. */
+export type Player = { service: 'YouTube' | 'Instagram'; src: string; name: string; portrait: boolean };
+
+export function playerFor(href: string): Player | null {
+  const yt = youtubeId(href);
+  if (yt) {
+    return {
+      service: 'YouTube',
+      src: `https://www.youtube-nocookie.com/embed/${encodeURIComponent(yt)}?autoplay=1&rel=0`,
+      name: 'YouTube video',
+      portrait: false,
+    };
+  }
+  const ig = instagramPost(href);
+  if (ig) {
+    return {
+      service: 'Instagram',
+      src: `https://www.instagram.com/${ig.kind}/${encodeURIComponent(ig.code)}/embed/`,
+      name: ig.kind === 'reel' ? 'Instagram reel' : 'Instagram post',
+      portrait: true,
+    };
+  }
+  return null;
+}
+
+/** Puts `text` on the clipboard; false when the system said no. */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // Older Android WebViews: the classic way, from a hidden text box.
+    const box = document.createElement('textarea');
+    box.value = text;
+    box.setAttribute('readonly', '');
+    box.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none';
+    document.body.append(box);
+    box.select();
+    let ok = false;
+    try {
+      ok = document.execCommand('copy');
+    } catch {
+      ok = false;
+    }
+    box.remove();
+    return ok;
+  }
+}
+
 // Link cards fetch the page they point to from the app, never from the window.
 
 const ready = new WeakSet<MarkdownIt>();
@@ -197,14 +262,20 @@ const ICONS = {
   folder:
     '<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>',
   close: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
 } as const;
+
+function svg(icon: keyof typeof ICONS): string {
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[icon]}</svg>`;
+}
 
 function iconButton(icon: keyof typeof ICONS, label: string, onClick: () => void): HTMLButtonElement {
   const b = el('button', 'card-btn');
   b.type = 'button';
   b.title = label;
   b.setAttribute('aria-label', label);
-  b.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[icon]}</svg>`;
+  b.innerHTML = svg(icon);
   // Keep the note's selection; the button acts on click alone.
   b.addEventListener('mousedown', (e) => {
     e.preventDefault();
@@ -570,48 +641,101 @@ export const LinkCard = Node.create({
       const href = node.attrs.href as string;
       const dom = el('div', 'link-card');
       dom.contentEditable = 'false';
-      const yt = youtubeId(href);
+      const player = playerFor(href);
       let playing = false;
+      let stopMeasure: (() => void) | null = null;
 
+      const openLabel = player ? (player.service === 'YouTube' ? 'Watch on YouTube' : 'Open in Instagram') : 'Open in your browser';
+      const copyButton = () => {
+        const b = iconButton('copy', 'Copy link', () => {
+          void copyText(href).then((ok) => {
+            b.innerHTML = svg(ok ? 'check' : 'copy');
+            b.title = ok ? 'Copied' : 'Could not copy';
+            b.classList.toggle('copied', ok);
+            setTimeout(() => {
+              b.innerHTML = svg('copy');
+              b.title = 'Copy link';
+              b.classList.remove('copied');
+            }, 1500);
+          });
+        });
+        return b;
+      };
       const bar = () =>
         actionBar(
-          iconButton('external', yt ? 'Watch on YouTube' : 'Open in your browser', () => void openLink(href)),
+          iconButton('external', openLabel, () => void openLink(href)),
+          copyButton(),
           iconButton('remove', 'Remove from note', () => removeCard(editor, getPos)),
         );
-      const title = el('div', 'card-title', yt ? 'YouTube video' : href);
+      /** The link itself, under a video or post, to read, select or copy. */
+      const linkRow = () => {
+        const row = el('div', 'card-link card-own');
+        const text = el('span', 'card-link-text', href);
+        text.title = href;
+        const copy = copyButton();
+        copy.classList.add('card-link-copy');
+        row.append(text, copy);
+        return row;
+      };
+      const title = el('div', 'card-title', player ? player.name : href);
       const site = el('div', 'card-site', hostOf(href));
       const desc = el('div', 'card-desc');
 
-      // A YouTube video plays right here (from youtube-nocookie.com), only once it is clicked.
+      const stop = () => {
+        stopMeasure?.();
+        stopMeasure = null;
+      };
+
+      // A video or post plays right here, only once it is clicked: YouTube from
+      // youtube-nocookie.com, Instagram from its own embed page.
       const play = () => {
-        if (!yt) return;
+        if (!player) return;
+        if (navigator.onLine === false) {
+          desc.textContent = "You're offline, so this can't play here.";
+          return;
+        }
         playing = true;
-        dom.className = 'link-card video playing';
+        dom.className = `link-card video playing${player.service === 'Instagram' ? ' instagram portrait' : ''}`;
         dom.removeAttribute('title');
-        const frame = el('iframe', 'yt-player card-own');
-        frame.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(yt)}?autoplay=1&rel=0`;
-        frame.title = title.textContent ?? 'YouTube video';
-        frame.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
+        const frame = el('iframe', `${player.portrait ? 'ig-player' : 'yt-player'} card-own`);
+        frame.src = player.src;
+        frame.title = title.textContent ?? player.name;
+        frame.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen; clipboard-write';
         frame.allowFullscreen = true;
         frame.referrerPolicy = 'strict-origin-when-cross-origin';
+        if (player.service === 'Instagram') {
+          // Instagram's embed page says how tall it is; the frame follows it.
+          const onMessage = (e: MessageEvent) => {
+            if (e.origin !== 'https://www.instagram.com' || e.source !== frame.contentWindow) return;
+            const h = instagramHeight(e.data);
+            if (h) frame.style.height = `${h}px`;
+          };
+          window.addEventListener('message', onMessage);
+          stopMeasure = () => window.removeEventListener('message', onMessage);
+        }
         const foot = el('div', 'yt-foot');
-        const stop = iconButton('close', 'Close the player', () => {
+        const close = iconButton('close', 'Close the player', () => {
           playing = false;
+          stop();
           draw();
         });
-        stop.classList.add('yt-close');
-        foot.append(el('span', 'card-title', title.textContent ?? ''), stop);
-        dom.replaceChildren(frame, foot, bar());
+        close.classList.add('yt-close');
+        foot.append(el('span', 'card-title', title.textContent ?? ''), close);
+        dom.replaceChildren(frame, foot, linkRow(), bar());
       };
 
       const draw = () => {
-        dom.className = `link-card${yt ? ' video' : ''}`;
-        dom.title = yt ? `${href}\nClick to play here` : `${href}\nClick to open in your browser`;
+        dom.className = `link-card${player ? ' video' : ''}${player?.service === 'Instagram' ? ' instagram' : ''}`;
+        dom.title = player ? `${href}\nClick to play here` : `${href}\nClick to open in your browser`;
         const pic = el('div', 'card-pic');
         const body = el('div', 'card-body');
         body.append(title, desc, site);
-        dom.replaceChildren(pic, body, bar());
-        if (yt) pic.append(el('span', 'card-play'));
+        if (player) {
+          const main = el('div', 'card-main');
+          main.append(pic, body);
+          dom.replaceChildren(main, linkRow(), bar());
+          pic.append(el('span', player.service === 'Instagram' ? 'card-play ig' : 'card-play'));
+        } else dom.replaceChildren(pic, body, bar());
         // Off on the phone unless switched on: fetching the page costs data.
         const preview = linkCardsOn() ? vault.linkPreview(href) : Promise.reject(new Error('off'));
         void preview.then(
@@ -624,10 +748,10 @@ export const LinkCard = Node.create({
               img.src = p.image;
               img.alt = '';
               pic.prepend(img);
-            } else if (!yt) pic.remove();
+            } else if (!player) pic.remove();
           },
           () => {
-            if (!yt) {
+            if (!player) {
               title.textContent = href;
               pic.remove();
             }
@@ -638,7 +762,7 @@ export const LinkCard = Node.create({
       dom.addEventListener('click', (e) => {
         if (playing || ownEvent(e)) return;
         e.preventDefault();
-        if (yt) play();
+        if (player) play();
         else void openLink(href);
       });
       dom.addEventListener('mousedown', (e) => {
@@ -648,10 +772,27 @@ export const LinkCard = Node.create({
         dom,
         ignoreMutation: () => true,
         stopEvent: (e) => ownEvent(e) || e.type === 'click' || e.type === 'mousedown',
+        destroy: stop,
       };
     };
   },
 });
+
+/** The height in a message from Instagram's embed page ({"type":"MEASURE","details":{"height":…}}). */
+export function instagramHeight(data: unknown): number | null {
+  let msg: unknown = data;
+  if (typeof data === 'string') {
+    try {
+      msg = JSON.parse(data);
+    } catch {
+      return null;
+    }
+  }
+  const m = msg as { type?: unknown; details?: { height?: unknown } } | null;
+  if (!m || m.type !== 'MEASURE') return null;
+  const h = Number(m.details?.height);
+  return Number.isFinite(h) && h >= 100 && h <= 4000 ? Math.round(h) : null;
+}
 
 function hostOf(href: string): string {
   try {

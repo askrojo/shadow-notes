@@ -35,7 +35,7 @@ pub const MAX_FILE_BYTES: u64 = 200 * 1024 * 1024;
 /// Query parameters that only say where a visit came from (as on Windows).
 const TRACKING: &[&str] = &[
     "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "fbclid", "gclid", "ref", "source",
-    "platform", "mc_cid", "mc_eid",
+    "platform", "mc_cid", "mc_eid", "igsh", "igshid",
 ];
 
 /// A file the Android side copied into the notes folder for this share.
@@ -779,6 +779,8 @@ mod tests {
         assert_eq!(clean_url("https://Example.com/a?utm_source=x&id=3#:~:text=hi"), "https://example.com/a?id=3");
         assert_eq!(clean_url("https://example.com/"), "https://example.com");
         assert_eq!(clean_url("https://youtube.com/watch?v=x"), "https://youtube.com/watch?v=x");
+        assert_eq!(clean_url("https://www.instagram.com/reel/DAbc123xyz/?igsh=MWx0cm9xb2k="), "https://www.instagram.com/reel/DAbc123xyz/");
+        assert_eq!(clean_url("https://www.instagram.com/p/DAbc123xyz/?utm_source=ig_web_copy_link&igshid=abc"), "https://www.instagram.com/p/DAbc123xyz/");
         assert_eq!(clean_url("https://a.com/p?fbclid=1#top"), "https://a.com/p");
         assert_eq!(clean_url("https://a.com:443/p"), "https://a.com/p");
         assert_eq!(source_of("Source: [https://a.com/p](https://a.com/p)").as_deref(), Some("https://a.com/p"));
