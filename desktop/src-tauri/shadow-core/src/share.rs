@@ -539,6 +539,15 @@ pub fn save_with_page<S: Storage>(
     let body = existing.lines().filter(|l| !is_source_for(l, &url)).collect::<Vec<_>>().join("\n").trim().to_string();
 
     let mut parts: Vec<String> = Vec::new();
+    // A YouTube video or an Instagram reel: its link on a line of its own, which
+    // the app shows as a player. Sharing it again adds the line to a note saved
+    // before this was done.
+    if crate::links::playable(&url) && !crate::links::has_line(&body, &url) {
+        parts.push(url.clone());
+        if found.is_some() {
+            out.added += 1;
+        }
+    }
     let md = text_block(&words);
     if !md.is_empty() {
         let have = squash(&body);
@@ -793,8 +802,29 @@ mod tests {
         let s = save(&n, "https://youtube.com/watch?v=x", "Test", &[], now()).unwrap();
         assert_eq!(s.note, "Inbox/Test.md");
         assert!(s.created);
-        assert_eq!(read(&n, "Inbox/Test.md"), "Source: [https://youtube.com/watch?v=x](https://youtube.com/watch?v=x)\n");
+        assert_eq!(read(&n, "Inbox/Test.md"), "https://youtube.com/watch?v=x\n\nSource: [https://youtube.com/watch?v=x](https://youtube.com/watch?v=x)\n");
         assert_eq!(host_of(&s.url), "youtube.com");
+    }
+
+    #[test]
+    fn a_shared_reel_gets_its_link_on_a_line_of_its_own_once() {
+        let (_d, n) = open();
+        let reel = "https://www.instagram.com/reel/DgKQ6VIIvai/?dmpr=MTMxdGEza3h0b3hoYQ==";
+        // A note saved before links got their own line: only the Source line.
+        ensure_dirs(n.storage(), INBOX).unwrap();
+        assert_eq!(n.create_note(INBOX, "Reel", format!("{}\n", source_line(reel)).as_bytes(), now()).unwrap(), "Inbox/Reel.md");
+        let again = save(&n, reel, "Reel", &[], now()).unwrap();
+        assert_eq!(again.note, "Inbox/Reel.md");
+        assert!(!again.created);
+        assert_eq!(again.added, 1, "sharing it again adds the player line");
+        assert_eq!(read(&n, "Inbox/Reel.md"), format!("{reel}\n\n{}\n", source_line(reel)));
+        let third = save(&n, reel, "Reel", &[], now()).unwrap();
+        assert_eq!((third.added, third.created), (0, false), "the line is there already");
+        assert_eq!(read(&n, "Inbox/Reel.md"), format!("{reel}\n\n{}\n", source_line(reel)));
+
+        let post = save(&n, "\"Nice light\"\nhttps://www.instagram.com/p/C9xYZ12ab/", "Post", &[], now()).unwrap();
+        assert!(post.created);
+        assert_eq!(read(&n, &post.note), "https://www.instagram.com/p/C9xYZ12ab/\n\nNice light\n\nSource: [https://www.instagram.com/p/C9xYZ12ab/](https://www.instagram.com/p/C9xYZ12ab/)\n");
     }
 
     #[test]

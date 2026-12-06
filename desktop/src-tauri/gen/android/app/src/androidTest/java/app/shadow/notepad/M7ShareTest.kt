@@ -269,6 +269,7 @@ class M7ShareTest {
         val note = "Inbox/Undo me.md"
         assertTrue("$note was not written (files: ${files()})", waitUntil(5_000) { note in files() })
         assertTrue("the note doesn't hold the link: ${read(note)}", read(note).contains("Source: [https://youtube.com/watch?v=undo]"))
+        assertTrue("the video's link is not on a line of its own (the player): ${read(note)}", read(note).startsWith("https://youtube.com/watch?v=undo\n\nSource:"))
         waitFor("the note's name on the sheet", By.text("Undo me"))
         waitFor("what was saved", text("youtube\\.com · link and title"))
         shot("1-saved")
