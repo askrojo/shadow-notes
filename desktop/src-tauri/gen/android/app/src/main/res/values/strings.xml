@@ -30,11 +30,15 @@
     <string name="access_lost_button">Choose folder again</string>
 
     <!-- The share sheet (plan M7) -->
-    <string name="share_saving">Saving to Inbox…</string>
+    <string name="share_saving">Saving…</string>
     <string name="share_copying_title">Copying into your notes folder</string>
     <string name="share_copying">%1$s of %2$s</string>
     <string name="share_saved">Saved to %1$s</string>
     <string name="share_already">Already in %1$s</string>
+    <!-- A highlight from a page that already has a note goes into that note, wherever it was filed. -->
+    <string name="share_added">Added to %1$s</string>
+    <string name="share_added_sub">added to your note from this page</string>
+    <string name="share_moved">Moved to %1$s</string>
     <string name="share_folder_chip">%1$s  ▾</string>
     <string name="share_folder_desc">Folder: %1$s. Double-tap to move the note to another folder.</string>
     <string name="share_all_folders">All folders</string>

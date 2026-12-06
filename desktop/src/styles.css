@@ -1474,3 +1474,35 @@ html.ime .mobile .overlay.ext-overlay { align-items: flex-start; }
 .mobile .welcome-body { padding: 18px 22px 4px; }
 .mobile .search-btn kbd { display: none; }
 .mobile .sync-qr { width: 180px; height: 180px; }
+
+/* Video and post cards: the link under the card, to read or copy */
+.link-card.video { flex-wrap: wrap; }
+.card-main { display: flex; flex: 1 1 100%; min-width: 0; }
+.card-link {
+  flex: 1 1 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 14px;
+  border-top: 1px solid var(--line);
+  cursor: default;
+}
+.card-link-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  color: var(--muted);
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
+}
+.card-link .card-btn { flex: none; }
+.card-btn.copied { color: var(--accent); }
+
+/* Instagram playing inside the note: portrait, sized by the post */
+.card-play.ig { background: linear-gradient(45deg, #f9a03f, #e1306c 45%, #833ab4); }
+.link-card.playing.portrait { max-width: 400px; }
+.ig-player { display: block; width: 100%; height: min(78vh, 720px); max-height: 82vh; border: none; background: #fff; }

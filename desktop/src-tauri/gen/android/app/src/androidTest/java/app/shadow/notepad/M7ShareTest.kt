@@ -215,7 +215,7 @@ class M7ShareTest {
     /** Tests 2 to 4 hold the sheet open (see [ShareActivity.closeAfterMs]) and close it
      *  with Back; test 5 leaves the 6 s countdown on and checks the sheet closes itself. */
     private fun waitSheetGone(byItself: Boolean = false) {
-        val sheet = text("saved to .+|already in .+|removed")
+        val sheet = text("saved to .+|added to .+|moved to .+|already in .+|removed")
         if (!byItself && device.hasObject(sheet)) device.pressBack()
         assertTrue("the sheet did not close", device.wait(Until.gone(sheet), 12_000))
         Thread.sleep(300)
@@ -303,7 +303,10 @@ class M7ShareTest {
 
         // A second highlight from the same page, shared over the app: the same note.
         shareText("\"Second highlight\"\nhttps://example.com/quiet-tools?utm_source=share#:~:text=Second", "Quiet tools")
-        waitSaved("a second highlight")
+        // It went into the earlier note, and the sheet says so.
+        waitFor("Added to Inbox after a second highlight", text("added to inbox"), timeout = 20_000)
+        assertTrue("no line saying it went into the earlier note", device.hasObject(text(".*added to your note from this page")))
+        Thread.sleep(400)
         val text = read(note)
         assertTrue("the second highlight is not in $note: $text", text.contains("Quiet tools last longer") && text.contains("---\n\nSecond highlight"))
         assertEquals("a second note was made", 1, files().count { it.startsWith("Inbox/Quiet tools") })
@@ -392,8 +395,8 @@ class M7ShareTest {
             clipData = ClipData.newRawUri("", uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        waitFor("Saving to Inbox", text("saving to inbox|saved to inbox"), timeout = 60_000)
-        if (device.hasObject(text("saving to inbox"))) {
+        waitFor("Saving…", text("saving…|saved to inbox"), timeout = 60_000)
+        if (device.hasObject(text("saving…"))) {
             device.wait(Until.hasObject(text("[0-9]+ MB of 200 MB")), 10_000)
             shot("8-saving-video")
         }
@@ -501,7 +504,7 @@ class M7ShareTest {
         shot("8-folder-chip")
         chip("Inbox").click()
         waitFor("Work in the list", By.text("Work")).also { shot("9-folder-list") }.click()
-        waitFor("Saved to Work", text("saved to work"))
+        waitFor("Moved to Work", text("moved to work"))
         val work = "Work/Field notes.md"
         assertTrue("the note did not move to $work: ${files()}", waitUntil(5_000) { work in files() && inbox !in files() })
         val dir = "Attachments/${month()}"
@@ -515,7 +518,7 @@ class M7ShareTest {
         waitFor("Work / Clients", By.text("Work / Clients"))
         shot("10-all-folders")
         device.findObject(By.text("Work / Clients")).click()
-        waitFor("Saved to Work / Clients", text("saved to work / clients"))
+        waitFor("Moved to Work / Clients", text("moved to work / clients"))
         val deep = "Work/Clients/Field notes.md"
         assertTrue("the note did not move to $deep: ${files()}", waitUntil(5_000) { deep in files() && work !in files() })
         assertTrue("the picture link was not fixed: ${read(deep)}", read(deep).contains("![Green square](<../../$dir/Green square.png>)"))
@@ -540,13 +543,15 @@ class M7ShareTest {
         val before = read(deep)
         assertTrue("test 8 left no $deep", before.isNotEmpty())
         shareText("\"A second look\"\nhttps://example.com/field-notes#:~:text=A%20second", "Field notes")
-        waitFor("Saved to Work / Clients", text("saved to work / clients"))
+        waitFor("Added to Work / Clients", text("added to work / clients"))
+        assertTrue("no line saying it went into the earlier note", device.hasObject(text(".*added to your note from this page")))
+        shot("12-added-to")
         val text = read(deep)
         assertTrue("the second share is not in $deep: $text", text.contains("A second look"))
         assertTrue("a second note was made in Inbox: ${files()}", files().none { it.startsWith("Inbox/Field notes") })
         chip("Work / Clients").click()
         waitFor("Inbox in the list", By.text("Inbox")).click()
-        waitFor("Saved to Inbox", text("saved to inbox"))
+        waitFor("Moved to Inbox", text("moved to inbox"))
         assertTrue("not moved to Inbox: ${files()}", waitUntil(5_000) { "Inbox/Field notes.md" in files() })
         waitFor("Undo", By.text("Undo")).click()
         waitFor("Removed", text("removed"))

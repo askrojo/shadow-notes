@@ -46,6 +46,29 @@ changes to these files as soon as they are saved, so edit them in place.
 - If this folder is a git repository, commit before a large change (such as
   reorganising many notes), so I can review or undo it.
 
+## Drafts written from a note
+
+When I ask you to write something from a note (a post, an email, a summary, a
+thread), for example "write a LinkedIn post from my highlights in X":
+
+- Show me the draft in your reply, as usual.
+- Also add it to the end of that same note, after a separator line, so I find it
+  next to the highlights it came from:
+
+  ```
+  ---
+
+  ## Draft: LinkedIn post, 6 Dec 2026
+
+  The draft text…
+  ```
+
+- Use today's date, and say what the draft is for in the heading.
+- Leave the highlights above the separator exactly as they are. A new draft goes
+  below the earlier ones; to change a draft, edit it in place.
+- If the draft uses several notes, put it in the note I named first and mention
+  the others by `[[Note name]]`.
+
 ## Tidying the Inbox
 
 When I ask you to tidy or sort the Inbox:

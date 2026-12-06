@@ -512,6 +512,14 @@ mod tray {
     }
 }
 
+/// "/p/CODE/embed/" or "/reel/CODE/embed/": Instagram's player for one post, as
+/// media.ts loads it. Nothing else on instagram.com may load in the window.
+fn is_instagram_embed(path: &str) -> bool {
+    let parts: Vec<&str> = path.trim_end_matches('/').split('/').collect();
+    matches!(parts.as_slice(), ["", "p" | "reel", code, "embed"] | ["", "p" | "reel", code, "embed", "captioned"]
+        if !code.is_empty() && code.len() <= 40 && code.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+}
+
 /// The window only ever shows the app itself. A link that tries to take the window
 /// somewhere else (a dropped file, a stray `<a>`, a script that got in) is stopped,
 /// and web and mail links go to the default browser or mail app instead.
@@ -523,12 +531,13 @@ fn allow_navigation(webview: &Webview<Wry>, url: &Url) -> bool {
         "about" => url.as_str() == "about:blank",
         _ => false,
     };
-    // Frames inside a note: a PDF from the notes folder, and a YouTube video the
-    // person clicked to play.
+    // Frames inside a note: a PDF from the notes folder, and a YouTube video or an
+    // Instagram post the person clicked to play.
     let pdf = url.path().to_ascii_lowercase().ends_with(".pdf")
         && (url.scheme() == "asset" || (url.scheme() == "http" && url.host_str() == Some("asset.localhost")));
     let youtube = url.scheme() == "https" && url.host_str() == Some("www.youtube-nocookie.com") && url.path().starts_with("/embed/");
-    if pdf || youtube {
+    let instagram = url.scheme() == "https" && url.host_str() == Some("www.instagram.com") && is_instagram_embed(url.path());
+    if pdf || youtube || instagram {
         return true;
     }
     if own {
@@ -850,5 +859,22 @@ pub extern "system" fn Java_app_shadow_notepad_SyncNative_network(_env: *mut std
     NETWORK.store(if on { 1 } else { 2 }, std::sync::atomic::Ordering::SeqCst);
     if let Some(e) = sync::Engine::running() {
         e.set_network(on);
+    }
+}
+
+#[cfg(test)]
+mod frame_tests {
+    use super::is_instagram_embed;
+
+    #[test]
+    fn only_instagram_post_players_load_in_a_note() {
+        assert!(is_instagram_embed("/p/DAbc123xyz/embed/"));
+        assert!(is_instagram_embed("/reel/DAbc_12-3/embed"));
+        assert!(is_instagram_embed("/p/DAbc123xyz/embed/captioned/"));
+        assert!(!is_instagram_embed("/p/DAbc123xyz/"));
+        assert!(!is_instagram_embed("/accounts/login/"));
+        assert!(!is_instagram_embed("/someone/embed/"));
+        assert!(!is_instagram_embed("/p//embed/"));
+        assert!(!is_instagram_embed("/p/a.b/embed/"));
     }
 }
