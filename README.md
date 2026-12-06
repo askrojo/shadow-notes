@@ -5,6 +5,14 @@ folder, so your coding agent (Claude Code, Codex, Gemini CLI, Antigravity,
 Ollama tools) can read and organise your notes directly. No account, no cloud,
 no built-in AI. Your computer and phone sync directly over your own Wi-Fi.
 
+[![shadow notes in 45 seconds: watch the video](docs/explainer-poster.png)](https://shadownotes.co/explainer.mp4)
+
+*What shadow notes does, in 45 seconds. Click the picture to play it, or
+[download the video](site/explainer.mp4).*
+
+Download the latest version for Windows or Android from
+[Releases](https://github.com/askrojo/shadow-notes/releases/latest).
+
 - The app (Windows and Android) and its Chrome extension live in [`desktop/`](desktop/README.md).
 - Windows installers are built by the **Desktop app** workflow in GitHub Actions
   (artifact `shadow-windows-installer`).
