@@ -151,6 +151,53 @@ pub fn rebase(text: &str, old_dir: &str, new_dir: &str) -> Option<String> {
     Some(out)
 }
 
+/// A YouTube video or an Instagram post or reel: a link the editor plays inside
+/// the note when it is on a line of its own (media.ts `playerFor`). Saves from such
+/// a page write the link on its own line, as well as the Source line.
+pub fn playable(url: &str) -> bool {
+    let lower = url.trim().to_ascii_lowercase();
+    let Some(rest) = lower.strip_prefix("https://").or_else(|| lower.strip_prefix("http://")) else {
+        return false;
+    };
+    // The original case for the path: Instagram codes are case-sensitive, but only
+    // their shape is checked here.
+    let rest = &url.trim()[url.trim().len() - rest.len()..];
+    let rest = rest.split('#').next().unwrap_or("");
+    let (before_query, query) = rest.split_once('?').unwrap_or((rest, ""));
+    let (host, path) = before_query.split_once('/').unwrap_or((before_query, ""));
+    let host = host.to_ascii_lowercase();
+    let host = host.split(':').next().unwrap_or("");
+    let host = host.strip_prefix("www.").or_else(|| host.strip_prefix("m.")).or_else(|| host.strip_prefix("music.")).unwrap_or(host);
+    let segs: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+    let code = |c: &str, min: usize| c.len() >= min && c.len() <= 64 && c.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-');
+    match host {
+        "youtu.be" => segs.first().is_some_and(|id| code(id, 1)),
+        "youtube.com" | "youtube-nocookie.com" => match segs.as_slice() {
+            ["watch"] => query.split('&').any(|kv| kv.strip_prefix("v=").is_some_and(|id| code(id, 1))),
+            ["shorts" | "embed" | "live", id, ..] => code(id, 1),
+            _ => false,
+        },
+        "instagram.com" | "instagr.am" => {
+            let post = match segs.as_slice() {
+                ["p" | "reel" | "reels" | "tv", id, rest @ ..] => Some((*id, rest)),
+                [_, "p" | "reel" | "reels" | "tv", id, rest @ ..] => Some((*id, rest)),
+                _ => None,
+            };
+            post.is_some_and(|(id, rest)| code(id, 5) && id.len() <= 40 && matches!(rest, [] | ["embed"] | ["embed", "captioned"]))
+        }
+        _ => false,
+    }
+}
+
+/// True when `text` has `url` on a line of its own (bare or in `<…>`).
+pub fn has_line(text: &str, url: &str) -> bool {
+    let url = url.trim();
+    !url.is_empty() && text.lines().any(|l| {
+        let l = l.trim();
+        l == url || l.strip_prefix('<').and_then(|l| l.strip_suffix('>')) == Some(url)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -181,5 +228,31 @@ mod tests {
         );
         let back = rebase(&rebase(text, "Inbox", "A/B/C").unwrap(), "A/B/C", "Inbox").unwrap();
         assert_eq!(back, text);
+    }
+
+    #[test]
+    fn finds_links_that_play_in_a_note() {
+        for yes in [
+            "https://www.instagram.com/reel/DgKQ6VIIvai/?dmpr=MTMxdGEza3h0b3hoYQ==",
+            "https://www.instagram.com/reel/DgKQ6VIIvai/",
+            "https://instagram.com/p/C9_x-YZ12",
+            "https://www.instagram.com/someone/reel/DgKQ6VIIvai/",
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=4",
+            "https://youtu.be/dQw4w9WgXcQ",
+            "https://m.youtube.com/shorts/abc123",
+        ] {
+            assert!(playable(yes), "{yes}");
+        }
+        for no in [
+            "https://www.instagram.com/someone/",
+            "https://www.instagram.com/stories/someone/123/",
+            "https://www.youtube.com/@channel",
+            "https://example.com/reel/DgKQ6VIIvai/",
+            "instagram.com/reel/DgKQ6VIIvai/",
+        ] {
+            assert!(!playable(no), "{no}");
+        }
+        assert!(has_line("Title\n\n https://youtu.be/x \n", "https://youtu.be/x"));
+        assert!(!has_line("Source: [https://youtu.be/x](https://youtu.be/x)", "https://youtu.be/x"));
     }
 }

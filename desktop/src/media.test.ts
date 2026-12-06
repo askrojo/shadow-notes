@@ -117,6 +117,7 @@ describe('media helpers', () => {
 
   it('finds Instagram posts and reels', () => {
     expect(instagramPost('https://www.instagram.com/reel/DAbc123xyz/?igsh=MWx0')).toEqual({ kind: 'reel', code: 'DAbc123xyz' });
+    expect(instagramPost('https://www.instagram.com/reel/DgKQ6VIIvai/?dmpr=MTMxdGEza3h0b3hoYQ==')).toEqual({ kind: 'reel', code: 'DgKQ6VIIvai' });
     expect(instagramPost('https://instagram.com/p/C9_x-YZ12/')).toEqual({ kind: 'p', code: 'C9_x-YZ12' });
     expect(instagramPost('https://m.instagram.com/reels/DAbc123xyz')).toEqual({ kind: 'reel', code: 'DAbc123xyz' });
     expect(instagramPost('https://www.instagram.com/tv/DAbc123xyz/')).toEqual({ kind: 'reel', code: 'DAbc123xyz' });

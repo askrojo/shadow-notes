@@ -571,7 +571,8 @@ fn media_for(
 /// as a player.
 fn fallback(item: &Item, kind: &str, what: &str, page: &str, body: &str, reason: String, out: &mut Outcome) -> Option<String> {
     let src = item.src.trim();
-    let youtube = matches!(kind, "video" | "audio") && is_youtube(page);
+    // YouTube or an Instagram post: the page itself plays in the note.
+    let youtube = matches!(kind, "video" | "audio") && (is_youtube(page) || shadow_core::links::playable(page));
     let line = if youtube {
         Some(page.to_string())
     } else if src.starts_with("http://") || src.starts_with("https://") {
@@ -630,7 +631,15 @@ pub fn save_to_note(v: &Vault, save: &Save, fetch: Fetch) -> Result<Outcome> {
     let note_dir = if rel.is_empty() { INBOX.to_string() } else { rel.rsplit_once('/').map(|(d, _)| d.to_string()).unwrap_or_default() };
     let existing = if rel.is_empty() { String::new() } else { v.read_note(&rel)? };
     let body = split_source(&existing, &url);
-    let block = block_for(v, save, &url, &note_dir, &body, fetch, &mut out);
+    let mut block = block_for(v, save, &url, &note_dir, &body, fetch, &mut out);
+    // A YouTube video or an Instagram post: its link on a line of its own, which
+    // the app shows as a player (once, whatever was saved from the page).
+    if shadow_core::links::playable(&url) && !shadow_core::links::has_line(&body, &url) && !shadow_core::links::has_line(&block, &url) {
+        block = if block.is_empty() { url.clone() } else { format!("{url}\n\n{block}") };
+        if !out.created {
+            out.added += 1;
+        }
+    }
 
     if block.is_empty() && !out.created {
         // Nothing new: the note is left exactly as it was.
@@ -997,6 +1006,19 @@ mod tests {
         let a = save_to_note(&v, &Save { url: "https://www.youtube.com/watch?v=abc&t=5".into(), title: "A talk".into(), items: vec![video.clone()] }, &no_web).unwrap();
         let t = v.read_note(&a.note).unwrap();
         assert!(t.starts_with("https://www.youtube.com/watch?v=abc&t=5\n\nSource:"), "{t}");
+        // An Instagram reel: its video streams too, so the page plays in the note.
+        let ig = Item { kind: "video".into(), src: "blob:https://www.instagram.com/9".into(), ..Default::default() };
+        let r = save_to_note(&v, &Save { url: "https://www.instagram.com/reel/DgKQ6VIIvai/?igsh=x".into(), title: "A reel".into(), items: vec![ig] }, &no_web).unwrap();
+        assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+        let t = v.read_note(&r.note).unwrap();
+        assert!(t.starts_with("https://www.instagram.com/reel/DgKQ6VIIvai/\n\nSource:"), "{t}");
+        // Saving only the page (no items) still writes the player line, once.
+        let p = save_to_note(&v, &Save { url: "https://www.instagram.com/p/C9xYZ12ab/".into(), title: "A post".into(), items: vec![] }, &no_web).unwrap();
+        let t = v.read_note(&p.note).unwrap();
+        assert!(t.starts_with("https://www.instagram.com/p/C9xYZ12ab/\n\nSource:"), "{t}");
+        let p2 = save_to_note(&v, &Save { url: "https://www.instagram.com/p/C9xYZ12ab/".into(), title: "A post".into(), items: vec![] }, &no_web).unwrap();
+        assert_eq!(p2.added, 0);
+        assert_eq!(v.read_note(&p.note).unwrap(), t);
         let b = save_to_note(&v, &Save { url: "https://example.com/live".into(), title: "Live".into(), items: vec![video] }, &no_web).unwrap();
         assert_eq!(b.warnings, vec!["This video streams, so there is no file to save."]);
         assert!(b.created);
