@@ -21,6 +21,13 @@ Download the latest version for Windows or Android from
   and Android APK are published under [Releases](https://github.com/askrojo/shadow-notes/releases).
 - The website (shadownotes.co) is in [`site/`](site/README.md).
 
+## Questions or ideas?
+
+shadow notes is made by Rohit Joshi. If you have a question, found a bug or want
+to share an idea, connect with me on [LinkedIn](https://www.linkedin.com/in/askrojo/)
+or write to [rohit@ramme.digital](mailto:rohit@ramme.digital). Bugs and feature
+requests are also welcome as [GitHub issues](https://github.com/askrojo/shadow-notes/issues).
+
 ## Licence
 
 MIT. See [LICENSE](LICENSE).
