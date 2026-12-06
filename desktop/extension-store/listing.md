@@ -1,6 +1,6 @@
 # Store listing text
 
-**Name:** shadow notes
+**Name:** Save to Shadow
 
 **Summary (132 characters max):**
 Right-click to save highlights, pictures, GIFs and videos into shadow notes. One note per article, kept on your computer.
