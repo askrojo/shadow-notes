@@ -303,7 +303,10 @@ class M7ShareTest {
 
         // A second highlight from the same page, shared over the app: the same note.
         shareText("\"Second highlight\"\nhttps://example.com/quiet-tools?utm_source=share#:~:text=Second", "Quiet tools")
-        waitSaved("a second highlight")
+        // It went into the earlier note, and the sheet says so.
+        waitFor("Added to Inbox after a second highlight", text("added to inbox"), timeout = 20_000)
+        assertTrue("no line saying it went into the earlier note", device.hasObject(text(".*added to your note from this page")))
+        Thread.sleep(400)
         val text = read(note)
         assertTrue("the second highlight is not in $note: $text", text.contains("Quiet tools last longer") && text.contains("---\n\nSecond highlight"))
         assertEquals("a second note was made", 1, files().count { it.startsWith("Inbox/Quiet tools") })
