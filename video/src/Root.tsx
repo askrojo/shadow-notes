@@ -10,6 +10,8 @@ import { S6Sync } from './scenes/S6Sync';
 import { S7Organise } from './scenes/S7Organise';
 import { S8End } from './scenes/S8End';
 import { Fade } from './ui/Fade';
+import { Reel } from './reel/Reel';
+import { REEL } from './reel/timing';
 
 const LIST: [keyof typeof SCENES, React.FC, boolean][] = [
   ['s1', S1Scattered, true], ['s2', S2Save, true], ['s3', S3Note, true], ['s4', S4Private, true],
@@ -28,6 +30,7 @@ const Explainer: React.FC = () => (
 
 export const Root: React.FC = () => (
   <>
+    <Composition id="Reel" component={Reel} durationInFrames={REEL.seconds * REEL.fps} fps={REEL.fps} width={REEL.width} height={REEL.height} />
     <Composition id="Explainer" component={Explainer} durationInFrames={1350} fps={30} width={1920} height={1080} />
     {LIST.map(([k, C]) => (
       <Composition key={k} id={k.toUpperCase()} component={C} durationInFrames={SCENES[k][1]} fps={30} width={1920} height={1080} />
