@@ -2,7 +2,7 @@ import React from 'react';
 import { AbsoluteFill, interpolate, useCurrentFrame } from 'remotion';
 import { Check, Copy, Search, Printer } from 'lucide-react';
 import { light as p, fontFamily } from '../theme';
-import { prog, enter } from '../motion';
+import { prog, enter, useT } from '../motion';
 import { Headline } from '../ui/Headline';
 import { Phone } from '../ui/Phone';
 import { Logo } from '../ui/Logo';
@@ -10,7 +10,7 @@ import { QUOTE_PRICING, QUOTE_SOURCE } from '../content';
 
 // Scene 2: right-click "Save to Shadow" in the browser, share on Android. Both land in Inbox.
 export const S2Save: React.FC = () => {
-  const f = useCurrentFrame();
+  const f = useT();
   const sel = prog(f, 18, 18); // selection sweep
   const menu = prog(f, 38, 8);
   const hover = f >= 46;

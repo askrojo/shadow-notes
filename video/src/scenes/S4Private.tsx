@@ -2,7 +2,7 @@ import React from 'react';
 import { AbsoluteFill, interpolate, useCurrentFrame } from 'remotion';
 import { Cloud, FileText, Folder, Lock } from 'lucide-react';
 import { light as p, fontFamily } from '../theme';
-import { prog, enter } from '../motion';
+import { prog, enter, useT } from '../motion';
 import { Headline } from '../ui/Headline';
 import { Phone } from '../ui/Phone';
 
@@ -35,7 +35,7 @@ const LockBadge: React.FC<{ s: number }> = ({ s }) => (
 
 // Scene 4: the note becomes a file on your own laptop and phone. No cloud, no cap.
 export const S4Private: React.FC = () => {
-  const f = useCurrentFrame();
+  const f = useT();
   const card = enter(f, 0, undefined, 20);
   const fold = prog(f, 16, 14); // card -> file chip
   const split = prog(f, 30, 22); // file chip travels into both devices
@@ -80,16 +80,16 @@ export const S4Private: React.FC = () => {
 
       {/* Phone */}
       <div style={{ position: 'absolute', left: 1440, top: 250, ...devices }}>
-        <div style={{ transform: 'scale(0.82)', transformOrigin: 'top left' }}>
+        <div style={{ zoom: 0.82 }}>
           <Phone>
-            <div style={{ padding: '30px 22px' }}><FileList arrive={arrive} size={16} /></div>
+            <div style={{ padding: '30px 18px' }}><FileList arrive={arrive} size={17} /></div>
           </Phone>
         </div>
         <div style={{ position: 'absolute', right: 54, top: -16 }}><LockBadge s={locks} /></div>
       </div>
 
       {/* The note card folding into a file, then a copy flying to each device */}
-      {split < 1 ? (
+      {arrive < 1 ? (
         <>
           {[0, 1].map((side) => (
             <div key={side} style={{ position: 'absolute', left: chipX(side), top: chipY(side), transform: 'translate(-50%,-50%)', opacity: card.opacity * (side === 1 ? Math.min(1, split * 4) : 1) * (1 - arrive) }}>

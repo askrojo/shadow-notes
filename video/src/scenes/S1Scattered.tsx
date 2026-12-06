@@ -2,11 +2,11 @@ import React from 'react';
 import { AbsoluteFill, interpolate, useCurrentFrame } from 'remotion';
 import { Bookmark, Image as ImageIcon, Search, Heart, StickyNote } from 'lucide-react';
 import { light as p, fontFamily } from '../theme';
-import { prog, enter, typed } from '../motion';
+import { prog, enter, typed, useT } from '../motion';
 import { Headline } from '../ui/Headline';
 
 const Card: React.FC<{ x: number; y: number; r: number; w: number; start: number; children: React.ReactNode }> = ({ x, y, r, w, start, children }) => {
-  const f = useCurrentFrame();
+  const f = useT();
   const drift = prog(f, start, 80);
   const e = enter(f, start, undefined, 30);
   return (
@@ -22,7 +22,7 @@ const Label: React.FC<{ icon: React.ReactNode; text: string }> = ({ icon, text }
 
 // Scene 1: ideas saved in many places; a search finds nothing.
 export const S1Scattered: React.FC = () => {
-  const f = useCurrentFrame();
+  const f = useT();
   const q = typed('that pricing quote', f, 34, 30);
   const none = prog(f, 62, 8);
   return (

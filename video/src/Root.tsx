@@ -28,7 +28,7 @@ const Explainer: React.FC = () => (
 
 export const Root: React.FC = () => (
   <>
-    <Composition id="Explainer" component={Explainer} durationInFrames={900} fps={30} width={1920} height={1080} />
+    <Composition id="Explainer" component={Explainer} durationInFrames={1350} fps={30} width={1920} height={1080} />
     {LIST.map(([k, C]) => (
       <Composition key={k} id={k.toUpperCase()} component={C} durationInFrames={SCENES[k][1]} fps={30} width={1920} height={1080} />
     ))}

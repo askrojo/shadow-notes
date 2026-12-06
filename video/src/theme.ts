@@ -37,14 +37,14 @@ export const dark: Palette = {
 };
 
 export const FPS = 30;
-// Scene starts in frames (30 fps). Total 900 = 30 s.
+// Scene starts and lengths in frames (30 fps). Total 1350 = 45 s.
 export const SCENES = {
-  s1: [0, 90],
-  s2: [90, 120],
-  s3: [210, 120],
-  s4: [330, 105],
-  s5: [435, 165],
-  s6: [600, 120],
-  s7: [720, 75],
-  s8: [795, 105],
+  s1: [0, 135],
+  s2: [135, 180],
+  s3: [315, 180],
+  s4: [495, 158],
+  s5: [653, 247],
+  s6: [900, 180],
+  s7: [1080, 113],
+  s8: [1193, 157],
 } as const;

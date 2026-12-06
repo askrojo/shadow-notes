@@ -1,3 +1,4 @@
+import { useCurrentFrame } from 'remotion';
 import { Easing, interpolate } from 'remotion';
 
 const ease = Easing.bezier(0.22, 1, 0.36, 1); // calm ease-out, no overshoot
@@ -18,3 +19,7 @@ export const typed = (text: string, frame: number, start: number, cps = 40) => {
   const n = Math.max(0, Math.floor(((frame - start) / 30) * cps));
   return text.slice(0, n);
 };
+
+// Scene time: the whole video runs at 2/3 speed (30 s of motion stretched to 45 s), so every action is easy to follow.
+export const STRETCH = 1.5;
+export const useT = () => useCurrentFrame() / STRETCH;

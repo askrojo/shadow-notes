@@ -1,12 +1,12 @@
 import React from 'react';
 import { AbsoluteFill, useCurrentFrame } from 'remotion';
 import { light as p, fontFamily } from '../theme';
-import { prog, enter } from '../motion';
+import { prog, enter, useT } from '../motion';
 import { Logo } from '../ui/Logo';
 
 // Scene 8: end card.
 export const S8End: React.FC = () => {
-  const f = useCurrentFrame();
+  const f = useT();
   const mark = prog(f, 0, 18);
   const items = ['Free and open source', 'Windows', 'Android'];
   return (

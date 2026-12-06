@@ -1,11 +1,11 @@
 import React from 'react';
-import { useCurrentFrame } from 'remotion';
+import { useT } from '../motion';
 import { enter } from '../motion';
 import { fontFamily, Palette } from '../theme';
 
 // One headline + optional sub-line, always in the same spot (left column, upper third).
 export const Headline: React.FC<{ p: Palette; title: string; sub?: string; start?: number; end?: number; width?: number }> = ({ p, title, sub, start = 4, end, width = 560 }) => {
-  const f = useCurrentFrame();
+  const f = useT();
   return (
     <div style={{ position: 'absolute', left: 120, top: 250, width, fontFamily }}>
       <div style={{ ...enter(f, start, end), fontSize: 68, fontWeight: 650 as React.CSSProperties['fontWeight'], lineHeight: 1.08, letterSpacing: '-0.02em', color: p.text }}>{title}</div>

@@ -1,6 +1,6 @@
 # shadow notes explainer video
 
-30 s, 1920x1080, silent. Built with [Remotion](https://www.remotion.dev) from React components that copy the app's look (colours and layout from `desktop/src/styles.css`). All sample notes are made up for the video.
+45 s, 1920x1080, silent. Built with [Remotion](https://www.remotion.dev) from React components that copy the app's look (colours and layout from `desktop/src/styles.css`). All sample notes are made up for the video.
 
 ```
 cd video
