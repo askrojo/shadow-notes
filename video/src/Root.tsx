@@ -1,31 +1,36 @@
 import React from 'react';
 import { AbsoluteFill, Composition, Sequence } from 'remotion';
-import { SCENES } from './theme';
+import { SCENES, light } from './theme';
+import { S1Scattered } from './scenes/S1Scattered';
 import { S2Save } from './scenes/S2Save';
 import { S3Note } from './scenes/S3Note';
+import { S4Private } from './scenes/S4Private';
 import { S5Agent } from './scenes/S5Agent';
+import { S6Sync } from './scenes/S6Sync';
+import { S7Organise } from './scenes/S7Organise';
 import { S8End } from './scenes/S8End';
-import { Placeholder } from './scenes/Placeholder';
+import { Fade } from './ui/Fade';
+
+const LIST: [keyof typeof SCENES, React.FC, boolean][] = [
+  ['s1', S1Scattered, true], ['s2', S2Save, true], ['s3', S3Note, true], ['s4', S4Private, true],
+  ['s5', S5Agent, true], ['s6', S6Sync, true], ['s7', S7Organise, true], ['s8', S8End, false],
+];
 
 const Explainer: React.FC = () => (
-  <AbsoluteFill>
-    <Sequence from={SCENES.s1[0]} durationInFrames={SCENES.s1[1]}><Placeholder title="Saved ideas, scattered everywhere?" /></Sequence>
-    <Sequence from={SCENES.s2[0]} durationInFrames={SCENES.s2[1]}><S2Save /></Sequence>
-    <Sequence from={SCENES.s3[0]} durationInFrames={SCENES.s3[1]}><S3Note /></Sequence>
-    <Sequence from={SCENES.s4[0]} durationInFrames={SCENES.s4[1]}><Placeholder title="Stays on your devices. No cloud." sub="No account · Your storage is the only limit" /></Sequence>
-    <Sequence from={SCENES.s5[0]} durationInFrames={SCENES.s5[1]}><S5Agent /></Sequence>
-    <Sequence from={SCENES.s6[0]} durationInFrames={SCENES.s6[1]}><Placeholder title="Phone and PC, always in sync." sub="Over your own Wi-Fi · Deletes sync too" /></Sequence>
-    <Sequence from={SCENES.s7[0]} durationInFrames={SCENES.s7[1]}><Placeholder title="Drag to organise. Light or dark." /></Sequence>
-    <Sequence from={SCENES.s8[0]} durationInFrames={SCENES.s8[1]}><S8End /></Sequence>
+  <AbsoluteFill style={{ background: light.stage }}>
+    {LIST.map(([k, C, out]) => (
+      <Sequence key={k} from={SCENES[k][0]} durationInFrames={SCENES[k][1]}>
+        <Fade dur={SCENES[k][1]} inF={k === 's1' ? 0 : 6} outF={out ? 8 : 0}><C /></Fade>
+      </Sequence>
+    ))}
   </AbsoluteFill>
 );
 
 export const Root: React.FC = () => (
   <>
     <Composition id="Explainer" component={Explainer} durationInFrames={900} fps={30} width={1920} height={1080} />
-    <Composition id="S2Save" component={S2Save} durationInFrames={SCENES.s2[1]} fps={30} width={1920} height={1080} />
-    <Composition id="S3Note" component={S3Note} durationInFrames={SCENES.s3[1]} fps={30} width={1920} height={1080} />
-    <Composition id="S5Agent" component={S5Agent} durationInFrames={SCENES.s5[1]} fps={30} width={1920} height={1080} />
-    <Composition id="S8End" component={S8End} durationInFrames={SCENES.s8[1]} fps={30} width={1920} height={1080} />
+    {LIST.map(([k, C]) => (
+      <Composition key={k} id={k.toUpperCase()} component={C} durationInFrames={SCENES[k][1]} fps={30} width={1920} height={1080} />
+    ))}
   </>
 );

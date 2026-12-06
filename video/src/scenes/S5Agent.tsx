@@ -5,8 +5,8 @@ import { light as p, fontFamily } from '../theme';
 import { prog, enter, typed } from '../motion';
 import { Headline } from '../ui/Headline';
 import { AppWindow, Row } from '../ui/AppWindow';
-import { H1, Para } from '../ui/Blocks';
-import { AGENT_PROMPT, DRAFT_BODY, DRAFT_TITLE, ROWS_BASE } from '../content';
+import { H1, Para, Highlight } from '../ui/Blocks';
+import { AGENT_PROMPT, DRAFT_BODY, DRAFT_TITLE, ROWS_BASE, QUOTE_PRICING, QUOTE_SOURCE } from '../content';
 
 const READS = [
   { at: 62, row: 'Pricing psychology quotes', path: 'Inbox/Pricing psychology quotes.md' },
@@ -29,7 +29,7 @@ export const S5Agent: React.FC = () => {
     if (r.name === 'Pricing') {
       rows.push({ ...r, open: wrote });
       if (wrote) rows.push({ name: DRAFT_TITLE, kind: 'note', depth: 2, active: true, changed: true, style: enter(f, WROTE, undefined, 8) });
-    } else rows.push({ ...r, glow: glowOf(r.name) });
+    } else rows.push({ ...r, glow: glowOf(r.name), active: !wrote && r.name === 'Pricing psychology quotes' });
   }
   const term = enter(f, 8, undefined, 30);
   const promptText = typed(AGENT_PROMPT, f, 20, 48);
@@ -39,7 +39,7 @@ export const S5Agent: React.FC = () => {
     <AbsoluteFill style={{ background: p.stage, fontFamily }}>
       <Headline p={p} title="Your agent turns saves into posts." sub="Codex · Claude Code · Antigravity · Set up once" end={170} />
       <div style={{ position: 'absolute', left: 700, top: 120, ...enter(f, 0, undefined, 30) }}>
-        <AppWindow p={p} rows={rows} tab={wrote ? DRAFT_TITLE : 'Welcome'} width={1000} height={760} status={wrote ? 'Changed by your agent · just now' : 'Saved'}>
+        <AppWindow p={p} rows={rows} tab={wrote ? DRAFT_TITLE : 'Pricing psychology quotes'} width={1000} height={760} status={wrote ? 'Changed by your agent · just now' : 'Saved'}>
           {wrote ? (
             <div>
               <H1 p={p} style={enter(f, WROTE + 4)}>{DRAFT_TITLE}</H1>
@@ -48,7 +48,10 @@ export const S5Agent: React.FC = () => {
               ))}
             </div>
           ) : (
-            <div style={{ color: p.muted, fontSize: 15 }} />
+            <div>
+              <H1 p={p}>Pricing psychology quotes</H1>
+              <Highlight p={p} quote={QUOTE_PRICING} source={QUOTE_SOURCE} />
+            </div>
           )}
         </AppWindow>
       </div>
