@@ -92,7 +92,7 @@ export const S4Private: React.FC = () => {
       {arrive < 1 ? (
         <>
           {[0, 1].map((side) => (
-            <div key={side} style={{ position: 'absolute', left: chipX(side), top: chipY(side), transform: 'translate(-50%,-50%)', opacity: card.opacity * (side === 1 ? Math.min(1, split * 4) : 1) * (1 - arrive) }}>
+            <div key={side} style={{ position: 'absolute', left: chipX(side), top: chipY(side), transform: 'translate(-50%,-50%)', opacity: card.opacity * (side === 1 ? prog(f, 30, 8) : 1) * (1 - arrive) }}>
               <div style={{ width: interpolate(fold, [0, 1], [460, 300]), height: interpolate(fold, [0, 1], [200, 54]), background: '#fff', borderRadius: 12, boxShadow: '0 20px 50px rgba(0,0,0,0.16), 0 0 0 1px #e4e4e0', overflow: 'hidden', padding: interpolate(fold, [0, 1], [22, 14]), display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontWeight: 600, fontSize: interpolate(fold, [0, 1], [22, 16]) }}>
                   <FileText size={18} color={p.accent} />

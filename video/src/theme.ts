@@ -1,6 +1,11 @@
-import { loadFont } from '@remotion/google-fonts/Inter';
+import { loadFont } from '@remotion/fonts';
+import { staticFile } from 'remotion';
 
-export const { fontFamily } = loadFont('normal', { weights: ['400', '500', '600', '700'], subsets: ['latin'] });
+// Inter is bundled in public/fonts (SIL OFL), so renders never wait on the network.
+export const fontFamily = 'Inter';
+for (const w of ['400', '500', '600', '700']) {
+  loadFont({ family: fontFamily, url: staticFile(`fonts/inter-latin-${w}-normal.woff2`), weight: w, style: 'normal' });
+}
 
 export type Palette = typeof light;
 

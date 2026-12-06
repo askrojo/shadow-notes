@@ -11,7 +11,7 @@
   "license": "ISC",
   "dependencies": {
     "@remotion/cli": "^4.0.548",
-    "@remotion/google-fonts": "^4.0.548",
+    "@remotion/fonts": "^4.0.548",
     "lucide-react": "^1.88.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
