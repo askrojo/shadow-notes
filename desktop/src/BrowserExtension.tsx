@@ -67,7 +67,7 @@ export function BrowserExtension({ onClose }: { onClose: () => void }) {
               Get it from the Chrome Web Store
             </button>
             <p className="ext-note">
-              Works in Chrome, Edge and Brave and updates itself. Pin <b>Save to Shadow</b> to the toolbar: its button shows
+              Works in Chrome, Edge, Brave and Chromium and updates itself. Pin <b>Save to Shadow</b> to the toolbar: its button shows
               whether saving works.
             </p>
           </>

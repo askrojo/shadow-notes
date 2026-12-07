@@ -170,8 +170,7 @@ pub fn status(exe: &Path, resources: Option<&Path>) -> Status {
                 .open_subkey(format!(r"{key}\NativeMessagingHosts\{HOST_NAME}"))
                 .and_then(|k| k.get_value(""))
                 .ok();
-            // Chromium is only listed when it is the only one.
-            if file.is_some_and(|f| points_here(Path::new(&f))) && *name != "Chromium" {
+            if file.is_some_and(|f| points_here(Path::new(&f))) {
                 browsers.push(name.to_string());
             }
         }
