@@ -17,12 +17,14 @@ use std::path::{Path, PathBuf};
 pub const HOST_NAME: &str = "app.shadow.notes";
 
 /// The extensions allowed to save into the notes folder: the copy shipped with the
-/// app (its ID is fixed by the `key` in its manifest). Add the Chrome Web Store ID
-/// here once the listing exists.
-pub const EXTENSION_IDS: &[&str] = &["ldilckngdgigeglcnmekoinhfoddagfj"];
+/// app (its ID is fixed by the `key` in its manifest), then the Chrome Web Store copy.
+pub const EXTENSION_IDS: &[&str] = &["ldilckngdgigeglcnmekoinhfoddagfj", STORE_ID];
 
-/// The Chrome Web Store page, once the extension is listed there.
-pub const STORE_URL: Option<&str> = None;
+/// The extension's ID on the Chrome Web Store ("Save to Shadow").
+pub const STORE_ID: &str = "bncglcbmoijckdeljokkgcnbelgggjfo";
+
+/// The Chrome Web Store page.
+pub const STORE_URL: Option<&str> = Some("https://chromewebstore.google.com/detail/save-to-shadow/bncglcbmoijckdeljokkgcnbelgggjfo");
 
 /// This program's path. On Linux a program replaced while running (an update) is
 /// reported with " (deleted)" after it; the new file is at the plain path.
@@ -199,12 +201,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn manifest_allows_only_our_extension() {
+    fn manifest_allows_only_our_extensions() {
         let m: serde_json::Value = serde_json::from_str(&manifest(Path::new("/opt/shadow notes/shadow"))).unwrap();
         assert_eq!(m["name"], HOST_NAME);
         assert_eq!(m["type"], "stdio");
         assert_eq!(m["path"], "/opt/shadow notes/shadow");
         assert_eq!(m["allowed_origins"][0], "chrome-extension://ldilckngdgigeglcnmekoinhfoddagfj/");
+        assert_eq!(m["allowed_origins"][1], "chrome-extension://bncglcbmoijckdeljokkgcnbelgggjfo/");
+        assert_eq!(m["allowed_origins"].as_array().unwrap().len(), 2);
+        assert!(STORE_URL.unwrap().ends_with(STORE_ID));
     }
 
     #[test]

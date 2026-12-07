@@ -462,7 +462,7 @@ export function memoryVault(
       const u = new URL(url);
       return { url, title: `A page on ${u.hostname}`, site: u.hostname.replace(/^www\./, ''), description: 'Link cards show the page title and picture in the app.', image: '' };
     },
-    browserExtension: async () => ({ browsers: ['Chrome', 'Edge'], extensionFolder: 'C:\\Users\\you\\AppData\\Local\\shadow notes\\extension', storeUrl: null }),
+    browserExtension: async () => ({ browsers: ['Chrome', 'Edge'], extensionFolder: 'C:\\Users\\you\\AppData\\Local\\shadow notes\\extension', storeUrl: 'https://chromewebstore.google.com/detail/save-to-shadow/bncglcbmoijckdeljokkgcnbelgggjfo' }),
     connectBrowsers: async () => {},
     showExtensionFolder: async () => {
       throw new Error('The browser preview has no folder to show.');

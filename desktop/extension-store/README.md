@@ -26,6 +26,8 @@ Chrome updates. "Unlisted" means only people with the link can find it.
 
 ## After the first approval
 
+Done: listed as "Save to Shadow", ID `bncglcbmoijckdeljokkgcnbelgggjfo`, in the app since 1.3.3.
+
 The store gives the extension a new ID (32 letters, in the item's URL). Add it to
 `EXTENSION_IDS` in `src-tauri/src/browsers.rs` and set `STORE_URL` there, so the app
 lets the store copy save and the Browser extension panel links to the store. Release

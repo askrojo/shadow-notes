@@ -62,9 +62,15 @@ export function BrowserExtension({ onClose }: { onClose: () => void }) {
         </div>
 
         {status?.storeUrl ? (
-          <button className="ext-btn primary" onClick={() => void openLink(status.storeUrl!)}>
-            Get it from the Chrome Web Store
-          </button>
+          <>
+            <button className="ext-btn primary" onClick={() => void openLink(status.storeUrl!)}>
+              Get it from the Chrome Web Store
+            </button>
+            <p className="ext-note">
+              Works in Chrome, Edge and Brave and updates itself. Pin <b>Save to Shadow</b> to the toolbar: its button shows
+              whether saving works.
+            </p>
+          </>
         ) : (
           <ol className="ext-steps">
             <li>
@@ -100,10 +106,11 @@ export function BrowserExtension({ onClose }: { onClose: () => void }) {
             </li>
           </ol>
         )}
-        <p className="ext-note">
-          This folder is part of shadow notes, so it doesn't disappear. Chrome only runs it while Developer mode is on; the
-          Chrome Web Store version, coming soon, doesn't need that and updates itself.
-        </p>
+        {status && !status.storeUrl && (
+          <p className="ext-note">
+            This folder is part of shadow notes, so it doesn't disappear. Chrome only runs it while Developer mode is on.
+          </p>
+        )}
         {problem && <p className="ext-problem">{problem}</p>}
       </div>
     </div>
