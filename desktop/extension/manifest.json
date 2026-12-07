@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "shadow notes",
-  "version": "1.0.0",
+  "name": "Save to Shadow",
+  "version": "1.0.1",
   "description": "Right-click to save highlights, pictures, GIFs and videos into shadow notes. Everything from one article goes into one note.",
   "minimum_chrome_version": "116",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA75fJYqz+USMUPIp3KUT8F35dMpUA+LF2DYnIB4R+IGFmLzIfizIDw2lhTfjqXutYvjZvpVbjduaJU1b2mfBSnXupBlgdzX7Zj/1dGOfV68rzIlQ2ExhFchqpwHXWtnaUBHfgRHoMPp0U2NfnVmqOMYBeymHcP2aZKDYOQSHcpw4S6p0nOwSBsEGTL5hNOFGRYxAjbF71I8VE1GkTJVf0H/j2Y/vt+TG/DqStMJetX/nbasoxOyD8cS1/hFj0kDfcD9hVsG6UCj+A8uFR/xH2MNbVGnvmMdvUf7tHiGB+q9wre2oRLdsr5Z4yWtPcJgv2tL1xJCDfFRevgTiAl90D5wIDAQAB",
@@ -9,7 +9,7 @@
   "background": { "service_worker": "background.js", "type": "module" },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "shadow notes",
+    "default_title": "Save to Shadow",
     "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png" }
   },
   "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" }
