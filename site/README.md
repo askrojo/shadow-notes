@@ -3,12 +3,12 @@
 The landing page for shadow notes: one static page (`index.html` + `logo.svg`),
 no build step, hosted on Vercel (project root directory `site`, framework "Other").
 
-The Download buttons point at
-`https://github.com/askrojo/shadow-notes/releases/latest/download/shadow-notes-setup.exe`
-(and `.../shadow-notes.apk` for Android), so a new release changes the download
-without touching the site. The Android button only appears once the latest release
-has the APK; on a phone, the top button then downloads the APK. The page also
-asks GitHub for the latest version number and size; if that fails it still works.
+The Download buttons point straight at the current release files
+(`releases/download/v1.3.3/shadow-notes-1.3.3-setup.exe` and `shadow-notes-1.3.3.apk`).
+The page also asks GitHub for the latest release; if a newer one has a `*setup.exe`
+(and `*.apk`), the buttons switch to those files and the version and size update.
+If that call fails, the v1.3.3 links still work. Bump them in `index.html` on each release.
+On a phone, the top button downloads the APK.
 
 ## Domain
 

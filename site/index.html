@@ -251,7 +251,7 @@
         </a>
         <a class="btn btn-ghost" href="#agents">How it works</a>
       </div>
-      <p class="fine" data-version>Windows 10 and 11</p>
+      <p class="fine" data-version>Version 1.3.3 · Windows 10 and 11, Android 11 and newer</p>
     </div>
 
     <div class="wrap shot" aria-hidden="true">
@@ -383,28 +383,28 @@
       <div class="wrap">
         <p class="eyebrow">Download</p>
         <h2>Get shadow notes</h2>
-        <p class="section-lede" data-plat-lede>Windows now. Android very soon, Mac later.</p>
+        <p class="section-lede" data-plat-lede>Windows and Android now. Mac is on the way.</p>
         <div class="platforms">
           <div class="plat"><div><b>Windows</b><small>Windows 10 and 11</small></div><span class="tag ready">Available</span></div>
           <div class="plat"><div><b>Mac</b><small>Apple silicon and Intel</small></div><span class="tag">Coming later</span></div>
-          <div class="plat"><div><b>Android</b><small>Android 11 and newer</small></div><span class="tag" data-android-tag>Coming soon</span></div>
+          <div class="plat"><div><b>Android</b><small>Android 11 and newer</small></div><span class="tag ready" data-android-tag>Available</span></div>
         </div>
         <div class="cta">
-          <a class="btn btn-primary" href="https://github.com/askrojo/shadow-notes/releases/latest/download/shadow-notes-setup.exe" data-download>
+          <a class="btn btn-primary" href="https://github.com/askrojo/shadow-notes/releases/download/v1.3.3/shadow-notes-1.3.3-setup.exe" data-download>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
             Download for Windows
           </a>
-          <a class="btn btn-ghost" href="https://github.com/askrojo/shadow-notes/releases/latest/download/shadow-notes.apk" data-android hidden>
+          <a class="btn btn-ghost" href="https://github.com/askrojo/shadow-notes/releases/download/v1.3.3/shadow-notes-1.3.3.apk" data-android>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
             Download for Android
           </a>
         </div>
-        <p class="fine" data-version>Windows 10 and 11</p>
+        <p class="fine" data-version>Version 1.3.3 · Windows 10 and 11, Android 11 and newer</p>
         <details class="note">
           <summary>Windows says "Windows protected your PC"?</summary>
           <p>shadow notes is new, so Windows hasn't seen it many times yet. Click <b>More info</b>, then <b>Run anyway</b>. This message goes away once the app is signed and more people have installed it.</p>
         </details>
-        <details class="note" data-android hidden>
+        <details class="note" data-android>
           <summary>Installing on Android</summary>
           <p>Open this page on your phone and tap <b>Download for Android</b>, then open the file. Android asks once to allow installs from your browser. On first start, shadow notes asks for access to files so your notes can live as plain files in <b>Documents/Shadow</b>.</p>
         </details>
@@ -428,33 +428,37 @@
       try { localStorage.setItem('shadow.site.theme', root.dataset.theme); } catch (e) {}
     });
 
-    // Show the latest version and size under the download buttons. The page works without it.
-    var DIRECT = 'https://github.com/askrojo/shadow-notes/releases/latest/download/shadow-notes-setup.exe';
-    document.querySelectorAll('.hero [data-download]').forEach(function (a) { a.href = DIRECT; });
+    // Downloads point at the v1.3.3 files. On a phone, the top button leads with Android.
+    var EXE = 'https://github.com/askrojo/shadow-notes/releases/download/v1.3.3/shadow-notes-1.3.3-setup.exe';
+    var APK = 'https://github.com/askrojo/shadow-notes/releases/download/v1.3.3/shadow-notes-1.3.3.apk';
+    var android = /Android/i.test(navigator.userAgent);
+    function setTop(href, label) {
+      document.querySelectorAll('.hero [data-download]').forEach(function (a) {
+        a.href = href;
+        a.lastChild.textContent = ' ' + label;
+      });
+    }
+    setTop(android ? APK : EXE, android ? 'Download for Android' : 'Download for Windows');
+
+    // If a newer release is out, switch to its files and show its version and size.
+    // The page works without this.
     fetch('https://api.github.com/repos/askrojo/shadow-notes/releases/latest')
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (rel) {
         if (!rel || !rel.tag_name) return;
-        var exe = (rel.assets || []).filter(function (a) { return a.name === 'shadow-notes-setup.exe'; })[0];
-        var apk = (rel.assets || []).filter(function (a) { return a.name === 'shadow-notes.apk'; })[0];
-        var size = exe ? ' · ' + Math.max(1, Math.round(exe.size / 1048576)) + ' MB' : '';
+        var assets = rel.assets || [];
+        var exe = assets.filter(function (a) { return /setup\.exe$/i.test(a.name); })[0];
+        var apk = assets.filter(function (a) { return /\.apk$/i.test(a.name); })[0];
+        if (!exe) return;
+        document.querySelectorAll('.download [data-download]').forEach(function (a) { a.href = exe.browser_download_url; });
+        if (apk) document.querySelectorAll('a[data-android]').forEach(function (a) { a.href = apk.browser_download_url; });
+        setTop(android && apk ? apk.browser_download_url : exe.browser_download_url,
+               android && apk ? 'Download for Android' : 'Download for Windows');
+        var size = ' · ' + Math.max(1, Math.round(exe.size / 1048576)) + ' MB';
         var platforms = apk ? 'Windows 10 and 11, Android 11 and newer' : 'Windows 10 and 11';
         document.querySelectorAll('[data-version]').forEach(function (el) {
           el.textContent = 'Version ' + rel.tag_name.replace(/^v/, '') + size + ' · ' + platforms;
         });
-        if (!apk) return;
-        // The Android app is in this release: offer it, and lead with it on a phone.
-        document.querySelectorAll('[data-android]').forEach(function (el) { el.hidden = false; });
-        var tag = document.querySelector('[data-android-tag]');
-        if (tag) { tag.textContent = 'Available'; tag.classList.add('ready'); }
-        var lede = document.querySelector('[data-plat-lede]');
-        if (lede) lede.textContent = 'Windows and Android now. Mac is on the way.';
-        if (/Android/i.test(navigator.userAgent)) {
-          document.querySelectorAll('.hero [data-download]').forEach(function (a) {
-            a.href = 'https://github.com/askrojo/shadow-notes/releases/latest/download/shadow-notes.apk';
-            a.lastChild.textContent = ' Download for Android';
-          });
-        }
       })
       .catch(function () {});
   </script>
